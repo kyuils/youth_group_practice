@@ -658,8 +658,8 @@
                 <div className="row sb"><button className="nm" onClick={() => open(s.id)}>{s.name}</button><span className="sub">{[s.grade, s.joined && C.monthDay(s.joined) + ' 등록'].filter(Boolean).join(' · ')}</span></div>
                 {(s.mentor || !d.staff.length) ? null : <button className="btn k w" disabled={wait} onClick={() => setGiving(s)}>담당 정하기</button>}
                 <div className="w4">{[1, 2, 3, 4].map((w) => <button key={w} disabled={wait} aria-pressed={!!s.weeks[w - 1]} className={s.weeks[w - 1] ? 'on' : ''} onClick={() => week(s, w)}>{w}주<small>{s.weeks[w - 1] ? U.dateLabel(s.weeks[w - 1]) : '안 함'}</small></button>)}</div>
-                {n === 4 ? <button className="btn now xl w" disabled={wait} onClick={() => setTarget(s)}>등반할 반 고르기</button>
-                  : <div className="row"><button className="btn g" disabled={wait} onClick={() => setTarget(s)}>4주 전에 등반</button>
+                {n === 4 ? (me.grad ? <button className="btn now xl w" disabled={wait} onClick={() => setTarget(s)}>등반할 반 고르기</button> : <p className="sub">4주 공부를 마쳤습니다. 등반할 반은 목사님, 전도사님이 정하십니다.</p>)
+                  : <div className="row">{me.grad && <button className="btn g" disabled={wait} onClick={() => setTarget(s)}>4주 전에 등반</button>}
                     <button className="btn g" disabled={wait} onClick={() => confirm(s.name + ' 학생을 새가족 명단에서 뺄까요?\n시트에는 「이동」으로 남고 지난 출석은 지워지지 않습니다.') && act(s.id, 'deleteNewcomer', {}, '명단에서 뺐습니다')}>명단에서 빼기</button></div>}
                 {s.mentor && <button className="btn g" style={{ marginTop: 8 }} disabled={wait} onClick={() => setGiving(s)}>담당 바꾸기 ({s.mentor})</button>}
               </section>
@@ -671,8 +671,8 @@
           {grads.map((g) => (
             <section className="card" key={g.id} aria-label={g.name}>
               <div className="row sb"><button className="nm" onClick={() => open(g.id)}>{g.name}</button><span className="sub">{clsName(g.cls)}{g.graduated ? ' · ' + C.monthDay(g.graduated) : ''}</span></div>
-              <div className="row" style={{ marginTop: 8 }}><button className="btn g" disabled={busy === g.id} onClick={() => setTarget(g)}>반 바꾸기</button>
-                <button className="btn g" disabled={busy === g.id} onClick={() => confirm(g.name + ' 학생의 등반을 취소하고 새가족으로 되돌릴까요?') && act(g.id, 'setGraduationClass', { targetTeacher: '' }, '새가족으로 되돌렸습니다')}>등반 취소</button></div>
+              {me.grad && <div className="row" style={{ marginTop: 8 }}><button className="btn g" disabled={busy === g.id} onClick={() => setTarget(g)}>반 바꾸기</button>
+                <button className="btn g" disabled={busy === g.id} onClick={() => confirm(g.name + ' 학생의 등반을 취소하고 새가족으로 되돌릴까요?') && act(g.id, 'setGraduationClass', { targetTeacher: '' }, '새가족으로 되돌렸습니다')}>등반 취소</button></div>}
             </section>
           ))}
           <Foot me={me} />
@@ -892,7 +892,7 @@
           if (off) return;
           if (r.ok) {
             claimQueue(r.email);
-            setMe({ email: r.email, teacher: r.teacher, classCount: r.classCount || 0, all: r.permissions.includes('read_all'), staff: r.permissions.includes('write_newcomer') });
+            setMe({ email: r.email, teacher: r.teacher, classCount: r.classCount || 0, all: r.permissions.includes('read_all'), staff: r.permissions.includes('write_newcomer'), grad: r.permissions.includes('graduate') });
           } else if (session.now) setErr(r); // 출입증이 끝난 경우는 app:expired 가 처리한다
         }).catch(() => { if (!off) setErr({ code: 'network' }); });
         return () => { off = true; };
