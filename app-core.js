@@ -49,7 +49,7 @@
     const last = out[out.length - 1], way = !last ? '' : isWho(out[0].head) && !last.tail ? 'head' : !out[0].head && isWho(last.tail) ? 'tail' : '';
     out.forEach((p) => {
       const h = p.head && (p.cutA || way === 'head'), t = p.tail && (p.paren || p.cutB || way === 'tail');
-      if (p.paren) p.side = 'tail';
+      if (p.paren && !(h && isWho(p.head) && !isWho(p.tail))) p.side = 'tail'; // 「(모) 번호(직장)」은 앞의 「모」를 쓴다
       else if (h && t) p.side = isWho(p.head) === isWho(p.tail) ? (isWho(p.head) ? '' : 'head') : isWho(p.head) ? 'head' : 'tail';
       else p.side = h ? 'head' : t ? 'tail' : '';
       p.tag = p.side ? p[p.side] : '';
@@ -91,7 +91,7 @@
   }
 
   // ── 다시 보내기 ── 잠깐의 문제만 스스로 다시 보낸다. 값은 보내 보는 횟수이고, 다 쓰면 「저장 안 됨」이 된다.
-  const TRIES = { network: 4, busy: 8, server_error: 4 };
+  const TRIES = { network: 4, busy: 8, server_error: 4, late: 4 }; // late: 폰 시계가 틀려 늦은 요청으로 보인 것. 그 답으로 시계를 맞추고 다시 보낸다
   // 간격은 갈수록 늘리고, 여러 폰이 같은 때에 몰리지 않게 조금씩 어긋나게 한다.
   function backoff(n, rnd) { return Math.min(20000, 1500 * Math.pow(2, n - 1)) * (0.5 + (rnd || Math.random)()); }
 
@@ -176,7 +176,7 @@
           if (limit && !batch[0].alone) pause = now() + backoff(++fails, rnd);
           else { fails = 0; pause = 0; }
           // 저장이 되면 연결이 돌아온 것이다. 못 보낸 것을 한 번 더 보낸다.
-          if (r.ok) waiting.forEach((e) => { if (e.state === 'error' && (e.code === 'network' || e.code === 'busy')) { e.state = 'wait'; e.due = 0; e.tries = TRIES[e.code] - 1; } });
+          if (r.ok) waiting.forEach((e) => { if (e.state === 'error' && (e.code === 'network' || e.code === 'busy' || e.code === 'late')) { e.state = 'wait'; e.due = 0; e.tries = TRIES[e.code] - 1; } });
           changed();
           flush();
         });

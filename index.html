@@ -155,7 +155,7 @@
 <div style="position:fixed;top:0;right:0;z-index:99;background:#8a5a00;color:#fff;font:700 13px/1 sans-serif;padding:5px 8px;border-radius:0 0 0 8px;pointer-events:none">연습용</div>
   <div id="root"><p style="padding:48px 16px;text-align:center">출석부를 여는 중입니다</p></div>
   <script src="./admin-stats-utils.js?v=3.4.0"></script>
-  <script src="./app-core.js?v=3.4.6"></script>
+  <script src="./app-core.js?v=3.4.8"></script>
   <script type="text/babel" data-presets="env,react" data-type="module">
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
     const C = window.AppCore, U = window.AdminStatsUtils;
@@ -182,7 +182,7 @@
         const res = await fetch(window.APP_CONFIG.GAS_URL, {
           method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: stop.signal,
           keepalive: document.visibilityState === 'hidden' || action === 'endSession',
-          body: JSON.stringify({ v: API, action, idToken: used, ...payload }),
+          body: JSON.stringify({ v: API, sent: clock.now(), action, idToken: used, ...payload }),
         });
         if (!res.ok) throw new Error('응답 ' + res.status);
         const json = await res.json();
@@ -212,11 +212,12 @@
     }
     function forget() { cache.clear(); }
     async function write(action, payload) {
-      try { const r = await post(action, payload); forget(); return r; } catch (e) { forget(); return { ok: false, code: 'network' }; }
+      try { let r = await post(action, payload); if (r.code === 'late') r = await post(action, payload); forget(); return r; } catch (e) { forget(); return { ok: false, code: 'network' }; }
     }
     function say(r) {
       if (r.code === 'sheet_setup') return '시트 준비가 덜 됐습니다. 관리자에게 알려 주세요. ' + (r.message || '');
-      return { network: NET, busy: '다른 선생님이 저장하는 중입니다. 조금 뒤에 다시 눌러 주세요', forbidden: '볼 수 있는 권한이 없습니다', not_found: '명단에서 찾을 수 없는 학생입니다',
+      return { network: NET, busy: '다른 선생님이 저장하는 중입니다. 조금 뒤에 다시 눌러 주세요', forbidden: '이 일을 할 수 있는 권한이 없습니다', not_found: '명단에서 찾을 수 없는 학생입니다',
+        late: '폰의 시계가 맞지 않습니다. 폰의 날짜와 시간을 확인하고 다시 눌러 주세요',
         old: '2주 넘게 저장되지 않은 출석입니다. 지금 저장할지, 버릴지 골라 주세요',
         old_app: '앱이 새로 바뀌었습니다. 화면을 닫고 다시 열어 주세요',
         bad_date: '날짜가 맞지 않습니다. 폰의 날짜를 확인해 주세요', token_expired: '다시 로그인해 주세요' }[r.code] || r.message || '잠시 뒤에 다시 해 주세요 (' + r.code + ')';
@@ -459,7 +460,8 @@
       const canAdd = target && target !== '새가족' && target !== '반배정 전';
       return (
         <div className="view"><div className="wrap">
-          <div className="row sb"><h1>{all ? '학생명단' : clsName(me.teacher)} {list.length}명</h1>{canAdd && <button className="btn" onClick={() => setAdding(true)}>학생 추가</button>}</div>
+          <div className="row sb"><h1>{all ? '학생명단' : clsName(me.teacher)} {list.length}명</h1>{canAdd && <button className="btn" onClick={() => setAdding(true)}>{all ? '학생 추가' : '학생 추가 요청'}</button>}</div>
+          {all ? <Requests list={d.requests} toast={toast} reload={load.reload} /> : <MyRequests list={d.requests} toast={toast} reload={load.reload} />}
           {all && (
             <div className="row" style={{ margin: '12px 0' }}>
               <input className="in" style={{ flex: '1 1 180px', width: 'auto' }} type="search" value={word} onChange={(e) => setWord(e.target.value)} placeholder="이름으로 찾기" aria-label="이름으로 찾기" />
@@ -478,9 +480,87 @@
           })}
           {all && <Revoke teachers={d.teachers} toast={toast} />}
           <Foot me={me} />
-          {adding && <StudentForm title={'학생 추가 · ' + clsName(target)} toast={toast} onClose={() => setAdding(false)}
+          {adding && !all && <AskForm toast={toast} onClose={(lost) => { setAdding(false); if (lost) load.reload(); }} done={() => { setAdding(false); toast('관리자에게 요청했습니다'); load.reload(); }} />}
+          {adding && all && <StudentForm title={'학생 추가 · ' + clsName(target)} toast={toast} onClose={(lost) => { setAdding(false); if (lost) load.reload(); }}
             save={(fields, x) => write('addStudent', { fields, classFilter: target, ...x })} done={() => { setAdding(false); toast('학생을 추가했습니다'); load.reload(); }} />}
         </div></div>
+      );
+    }
+
+    const sameName = (r, tail) => '같은 이름의 학생이 ' + (r.message ? '「' + clsName(r.message) + '」에 ' : '') + '이미 있습니다.\n' + (r.here ? '넣으려는 반에도 같은 이름이 있습니다.\n' : '') + (r.message === '새가족' ? '공부 중인 새가족이면 취소를 누르고 「새가족」 화면에서 등반으로 반에 넣어 주세요. 그래야 지난 출석이 이어집니다.\n' : '') + tail;
+
+    // 담임이 부탁한 학생. 관리자가 반에 넣거나 돌려보낸다.
+    function Requests({ list, toast, reload }) {
+      const [busy, setBusy] = useState('');
+      if (!list || !list.length) return null;
+      const run = async (q, add, force) => {
+        setBusy(q.id);
+        const r = await write('answerRequest', { requestId: q.id, name: q.name, cls: q.cls, add, ...(force ? { force } : {}) });
+        setBusy('');
+        if (r.code === 'duplicate') { if (confirm(sameName(r, (r.here ? '조금 전에 넣은 학생일 수 있으니 취소를 누르고 명단을 먼저 확인해 주세요. 이미 있으면 이 요청은 돌려보내기로 닫아 주세요.\n' : '') + '정말 다른 학생이면 확인을 누르세요.'))) run(q, add, true); else reload(); return; }
+        toast(r.ok ? (add ? q.name + ' 학생을 ' + clsName(q.cls) + '에 넣었습니다' : '요청을 돌려보냈습니다') : say(r));
+        if (r.ok || r.code === 'changed') reload();
+      };
+      return (
+        <section aria-label="학생 추가 요청" style={{ margin: '12px 0' }}>
+          <h2>학생 추가 요청 {list.length}건</h2>
+          {list.map((q) => (
+            <div className="card" key={q.id}>
+              <div className="row sb"><b style={{ fontSize: '1.25rem' }}>{q.name}</b><span className="sub">{clsName(q.cls)}{C.monthDay(q.date) ? ' · ' + C.monthDay(q.date) : ''}</span></div>
+              <p className="sub">{[q.grade, q.gender, q.phone].filter(Boolean).join(' · ') || '이름만 적었습니다'}</p>
+              {q.note && <p style={{ overflowWrap: 'anywhere' }}>{q.note}</p>}
+              <div className="row" style={{ marginTop: 8 }}><button className="btn k" disabled={!!busy} onClick={() => run(q, true)}>{clsName(q.cls)}에 넣기</button>
+                <button className="btn" disabled={!!busy} onClick={() => confirm(q.name + ' 학생을 넣지 않고 요청을 돌려보낼까요?') && run(q, false)}>돌려보내기</button></div>
+            </div>
+          ))}
+        </section>
+      );
+    }
+    function MyRequests({ list, toast, reload }) {
+      const [busy, setBusy] = useState(false);
+      if (!list || !list.length) return null;
+      const cancel = async (q) => {
+        if (!confirm(q.name + ' 학생 추가 요청을 취소할까요?')) return;
+        setBusy(true);
+        const r = await write('cancelRequest', { requestId: q.id, name: q.name, cls: q.cls });
+        setBusy(false);
+        toast(r.ok ? '요청을 취소했습니다' : say(r));
+        if (r.ok || r.code === 'changed') reload();
+      };
+      return (
+        <section className="card" aria-label="내가 요청한 학생">
+          <h2>추가 요청한 학생</h2>
+          {list.map((q) => <div className="row sb" key={q.id} style={{ marginTop: 8 }}><span style={{ flex: '1 1 150px' }}><b>{q.name}</b><br /><span className="sub">{!q.result ? '관리자 확인을 기다립니다' : q.result === '추가함' ? '반에 들어왔습니다' : '돌려보냈습니다. 관리자에게 물어보세요'}</span></span>
+            {!q.result && <button className="btn g" disabled={busy} onClick={() => cancel(q)}>요청 취소</button>}</div>)}
+        </section>
+      );
+    }
+    function AskForm({ toast, onClose, done }) {
+      const [f, setF] = useState({ '이름': '', '학년': '', '성별': '', '연락처': '' });
+      const [note, setNote] = useState('');
+      const lost = useRef(''); // 보냈는데 답을 못 받은 내용. 시트에는 이미 있을 수 있다
+      const [busy, setBusy] = useState(false);
+      const run = async () => {
+        if (!f['이름'].trim()) { toast('이름을 적어 주세요'); return; }
+        const now = JSON.stringify([f, note]);
+        if (lost.current && lost.current !== now && !confirm('조금 전에 보낸 요청이 이미 들어갔을 수 있습니다. 취소를 누르고 창을 닫아 요청 목록을 먼저 확인해 주세요.\n그래도 새로 요청하려면 확인을 누르세요.')) return;
+        setBusy(true);
+        const r = await write('requestStudent', { fields: f, note });
+        setBusy(false);
+        if (r.code === 'network' || r.code === 'server_error') lost.current = now;
+        if (r.ok) done(); else toast(say(r));
+      };
+      const leave = () => { if (busy) { toast('보내는 중입니다. 잠시만 기다려 주세요'); return; } if (!(note + Object.values(f).join('')).trim() || confirm(lost.current ? '창을 닫고 요청 목록을 다시 불러올까요?' : '적은 내용을 보내지 않고 닫을까요?')) onClose(!!lost.current); };
+      return (
+        <Sheet title="학생 추가 요청" onClose={leave} foot={<><button className="btn" onClick={leave} disabled={busy}>취소</button><button className="btn k" onClick={run} disabled={busy}>{busy ? '보내는 중' : '요청 보내기'}</button></>}>
+          <p className="sub" style={{ marginBottom: 10 }}>관리자가 확인하면 우리 반 출석부에 들어옵니다.</p>
+          {FIELDS.filter(([k]) => k in f).map(([k, t, hint]) => (
+            <label className="fld" key={k}><span>{k}{k === '이름' ? ' (꼭 적어 주세요)' : ''}</span>
+              {Array.isArray(t) ? <select className="in" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">고르기</option>{t.map((o) => <option key={o}>{o}</option>)}</select>
+                : <input className="in" type={t || 'text'} value={f[k]} placeholder={hint || ''} autoComplete="off" onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</label>
+          ))}
+          <label className="fld"><span>관리자에게 남길 말</span><textarea className="in" rows={2} style={{ minHeight: 84 }} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        </Sheet>
       );
     }
 
@@ -556,21 +636,24 @@
       const [came, setCame] = useState(joined || '');
       const [who, setWho] = useState(mentor || '');
       const [busy, setBusy] = useState(false);
+      const lost = useRef(''); // 새 학생을 보냈는데 답을 못 받은 이름. 시트에는 이미 있을 수 있다
       const run = async (x) => {
         const out = {};
         FIELDS.forEach(([k]) => { const v = k === '생년월일' ? C.tidyBirth(f[k]) : f[k].trim(); if (!start || v !== (base[k] || '') || unsure.current.has(k)) out[k] = v; });
         if (!f['이름'].trim()) { toast('이름을 적어 주세요'); return; }
         if (start && !Object.keys(out).length) { onClose(); return; }
+        if (!start && lost.current && lost.current !== out['이름'] && !confirm('조금 전에 「' + lost.current + '」(으)로 보낸 학생이 이미 저장됐을 수 있습니다. 취소를 누르고 창을 닫아 명단을 먼저 확인해 주세요.\n그래도 「' + out['이름'] + '」 학생을 새로 넣으려면 확인을 누르세요.')) return;
         setBusy(true);
         const r = await save(out, { ...(joined ? { joined: came, mentor: who } : {}), ...x }, base);
         setBusy(false);
         Object.keys(out).forEach((k) => unsure.current.add(k));
+        if (!start && (r.code === 'network' || r.code === 'server_error')) lost.current = out['이름'];
         if (r.ok) done();
         else if (r.code === 'changed' && r.sheet) { setBase({ ...base, ...r.sheet }); setClash(r.sheet); toast('아직 저장하지 않았습니다. 그 사이 바뀐 칸이 있습니다'); }
-        else if (r.code === 'duplicate') { if (confirm('같은 이름의 학생이 ' + (r.message ? '「' + clsName(r.message) + '」에 ' : '') + '이미 있습니다.\n다른 학생이면 확인을 누르세요.')) run({ force: true }); }
+        else if (r.code === 'duplicate') { if (confirm(sameName(joined ? { message: r.message === '새가족' ? '' : r.message } : r, lost.current ? '조금 전에 저장한 학생일 수 있습니다. 취소를 누르고 창을 닫아 명단을 먼저 확인해 주세요.\n정말 다른 학생일 때만 확인을 누르세요.' : '다른 학생이면 확인을 누르세요.'))) run({ force: true }); }
         else toast(say(r));
       };
-      const leave = () => { const dirty = FIELDS.some(([k]) => f[k] !== (base ? base[k] || '' : '')); if (!dirty || confirm('적은 내용을 저장하지 않고 닫을까요?')) onClose(); };
+      const leave = () => { const dirty = FIELDS.some(([k]) => f[k] !== (base ? base[k] || '' : '')); if (!dirty || confirm(lost.current && !start ? '창을 닫고 명단을 다시 불러올까요?' : '적은 내용을 저장하지 않고 닫을까요?')) onClose(!!lost.current); };
       return (
         <Sheet title={title} onClose={leave} foot={<><button className="btn" onClick={leave} disabled={busy}>취소</button><button className="btn k" onClick={() => run()} disabled={busy}>{busy ? '저장하는 중' : open.length ? '적은 대로 바꾸기' : '저장'}</button></>}>
           {joined && <label className="fld"><span>처음 온 날</span><input className="in" type="date" value={came} max={C.today(clock.now())} onChange={(e) => setCame(e.target.value)} /></label>}
@@ -658,7 +741,7 @@
                 <div className="row sb"><button className="nm" onClick={() => open(s.id)}>{s.name}</button><span className="sub">{[s.grade, s.joined && C.monthDay(s.joined) + ' 등록'].filter(Boolean).join(' · ')}</span></div>
                 {(s.mentor || !d.staff.length) ? null : <button className="btn k w" disabled={wait} onClick={() => setGiving(s)}>담당 정하기</button>}
                 <div className="w4">{[1, 2, 3, 4].map((w) => <button key={w} disabled={wait} aria-pressed={!!s.weeks[w - 1]} className={s.weeks[w - 1] ? 'on' : ''} onClick={() => week(s, w)}>{w}주<small>{s.weeks[w - 1] ? U.dateLabel(s.weeks[w - 1]) : '안 함'}</small></button>)}</div>
-                {n === 4 ? (me.grad ? <button className="btn now xl w" disabled={wait} onClick={() => setTarget(s)}>등반할 반 고르기</button> : <p className="sub">4주 공부를 마쳤습니다. 등반할 반은 목사님, 전도사님이 정하십니다.</p>)
+                {n === 4 ? (me.grad ? <button className="btn now xl w" disabled={wait} onClick={() => setTarget(s)}>등반할 반 고르기</button> : <p className="sub">4주 공부를 마쳤습니다. 등반할 반은 목사님이나 관리자가 정합니다.</p>)
                   : <div className="row">{me.grad && <button className="btn g" disabled={wait} onClick={() => setTarget(s)}>4주 전에 등반</button>}
                     <button className="btn g" disabled={wait} onClick={() => confirm(s.name + ' 학생을 새가족 명단에서 뺄까요?\n시트에는 「이동」으로 남고 지난 출석은 지워지지 않습니다.') && act(s.id, 'deleteNewcomer', {}, '명단에서 뺐습니다')}>명단에서 빼기</button></div>}
                 {s.mentor && <button className="btn g" style={{ marginTop: 8 }} disabled={wait} onClick={() => setGiving(s)}>담당 바꾸기 ({s.mentor})</button>}
@@ -676,7 +759,7 @@
             </section>
           ))}
           <Foot me={me} />
-          {adding && <StudentForm title="새가족 등록" joined={day.date} staff={d.staff} mentor={isStaff ? me.teacher : ''} toast={toast} onClose={() => setAdding(false)} save={(fields, x) => write('addNewcomer', { fields, ...x })} done={() => { setAdding(false); toast('새가족을 등록했습니다'); load.reload(); }} />}
+          {adding && <StudentForm title="새가족 등록" joined={day.date} staff={d.staff} mentor={isStaff ? me.teacher : ''} toast={toast} onClose={(lost) => { setAdding(false); if (lost) load.reload(); }} save={(fields, x) => write('addNewcomer', { fields, ...x })} done={() => { setAdding(false); toast('새가족을 등록했습니다'); load.reload(); }} />}
           {giving && (
             <Sheet title={giving.name + ' 새가족 교사'} onClose={() => setGiving(null)}>
               <div className="cls">{d.staff.filter((t) => t !== giving.mentor).sort((a, b) => (b === me.teacher) - (a === me.teacher)).map((t) => <button key={t} disabled={!!busy} onClick={() => give(t)}>{t}<small>{t === me.teacher ? '내가 맡기 · ' : ''}{d.students.filter((s) => s.mentor === t).length}명</small></button>)}</div>
@@ -694,7 +777,7 @@
     }
 
     // ──────────────── 현황 ──────────────── fixed: 선생님이 보는 자기 반. 없으면 목사님·관리자의 전체.
-    function Dash({ me, day, open, fixed }) {
+    function Dash({ me, day, open, fixed, toast }) {
       const load = useLoad(fixed ? [['getRoster', { tag: day.tag }], ['getAttendance', { from: day.from, tag: day.tag }]] : [['getAllRosters', { tag: day.tag }], ['getAllAttendance', { from: day.from, tag: day.tag }]]);
       const q = useQueue();
       const [pickCls, setCls] = useState('');
@@ -736,6 +819,7 @@
             <div className="big"><b>{sum.present}명 출석</b>전체 {sum.enrolled}명 중 {sum.pct}%<br />본교회 {sum.present - sum['타교회']}명, 타교회 {sum['타교회']}명</div>
             <ul>{U.COLUMNS.map((k) => <li key={k}><button className={pick === k ? 'on' : ''} aria-pressed={pick === k} onClick={() => { setPick(k); setMore(false); }}>{k}<b>{sum[k]}</b></button></li>)}</ul>
           </div>
+          {!fixed && !cls && <Requests list={load.data[0].requests} toast={toast} reload={load.reload} />}
           {!fixed && !cls && missing.length > 0 && <div className="warn"><b>입력이 덜 된 반 {missing.length}곳</b><div>{missing.map((c) => <button key={c.name} onClick={() => { choose(c.name); setPick('미입력'); }}>{clsName(c.name)} {c['미입력']}명</button>)}</div></div>}
           <NoId names={load.data[0].noId} me={me} />
           <section className="nl" aria-live="polite">
