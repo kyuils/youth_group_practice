@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex">
+  <title>연습용 출석부</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="청소년부 출석">
+  <script>
+    // 서버 주소를 바꾸는 곳은 여기 한 곳뿐이다. 새 Apps Script를 배포하면 GAS_URL만 바꾼다.
+    window.APP_CONFIG = {
+      GAS_URL: 'https://script.google.com/macros/s/AKfycbyrP675h2jqvx-fjzYoa4bACF4Wxy-ILkh9INfhWlZEhWx8FvPJp7SU0HH_px2GqZNN/exec',
+      OAUTH_CLIENT_ID: '90527666620-pv68hai4j0rfqa94hsubrs2pe3afgril.apps.googleusercontent.com',
+    };
+  </script>
+  <!-- 판 번호와 integrity 는 함께 바꾼다. 확인: node scripts/check-cdn.mjs -->
+  <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.29.21/babel.min.js" integrity="sha384-vkL1ecv84ta94YFcpP/5DTvtKSQDpzbXR3fvB4YSX4A7ogfR5lyBoG9AGbfr6NlR" crossorigin="anonymous"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+  <style>
+    /* Apple HIG 원칙: 색은 뜻이 하나씩. pri=고른 것·누를 것, red=결석·저장 안 됨, etc=타교회. 회색 바탕 위 흰 묶음, 테두리 대신 면으로 구분 */
+    :root{color-scheme:light;--ink:#1c1c1e;--sub:#55555b;--line:#d9d9de;--soft:#f2f2f7;--fill:#e6e6eb;--pri:#0062cc;--prid:#004c9e;--tint:#e3eeff;--pad:#dfe1e7;--red:#c4271e;--rs:#ffebe9;--rt:#a81c14;--ok:#e3eeff;--okt:#004c9e;--etc:#fff0d9;--etct:#7f4400}
+    *{box-sizing:border-box;margin:0;padding:0}
+    html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+    body{color:var(--ink);background:#fff;font:400 1.125rem/1.45 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Pretendard Variable',Pretendard,'Noto Sans KR','Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+    button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+    button{background:none;border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    button:disabled{cursor:default}
+    :focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+    ul{list-style:none} a{color:inherit} table{border-collapse:collapse;width:100%}
+    h1{font-size:1.75rem;font-weight:700;line-height:1.22;letter-spacing:-.022em} h2{font-size:1.375rem;font-weight:700;letter-spacing:-.015em}
+    .sub{color:var(--sub)} .red{color:var(--red);font-weight:700} small{font-size:1rem}
+
+    /* 틀: 폰에서는 아래 메뉴, 넓은 화면에서는 위 메뉴 */
+    .app{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#fff}
+    .nav{order:9;display:flex;flex-wrap:wrap;flex:none;background:#fbfbfd;border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+    .nav button{flex:1 1 auto;min-height:52px;padding:2px 6px;font-size:1rem;line-height:1.2;font-weight:600;color:var(--sub);white-space:nowrap;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px} .nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .nav .on{color:var(--pri);font-weight:700} .nav .on svg{fill:var(--tint);stroke-width:2.3}
+    .view{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--soft);padding:calc(16px + env(safe-area-inset-top)) 16px 24px}
+    .wrap{max-width:760px;margin:0 auto}
+    .fail{flex:none;background:var(--rs);color:var(--rt);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-weight:700}
+    .fail div{display:flex;gap:10px} .fail button{min-height:46px;padding:0 16px;border-radius:12px;background:#fff;color:var(--rt);font-weight:700} .fail .y{background:var(--red);color:#fff}
+    .toast{position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;max-width:480px;margin:0 auto;background:var(--ink);color:#fff;border-radius:16px;padding:14px 18px;font-weight:600;text-align:center;box-shadow:0 8px 28px #0003}
+    .toast.top{bottom:auto;top:calc(64px + env(safe-area-inset-top))}
+    .msg{padding:44px 16px;text-align:center} .msg p{margin-bottom:16px}
+    .foot{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;color:var(--sub)}
+
+    /* 단추와 칸 */
+    .btn{min-height:52px;padding:8px 18px;border-radius:14px;background:var(--fill);color:var(--prid);font-weight:600;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;transition:transform .15s,background-color .15s}
+    .btn.k{background:var(--pri);color:#fff} .btn.now{background:var(--pri);color:#fff} .btn.w{width:100%} .btn.xl{min-height:64px;font-size:1.3125rem;font-weight:700} .btn.r{color:var(--rt)}
+    .btn:disabled{opacity:.55} .btn:active:not(:disabled),.kp button:active,.kn button:active,.mm button:active,.w4 button:active,.cls button:active{transform:scale(.97)} .btn:active:not(:disabled){background:#d3d3da} .btn.k:active:not(:disabled),.btn.now:active:not(:disabled){background:var(--prid)}
+    @media(prefers-reduced-motion:reduce){*{transition:none!important}.btn:active,.kp button:active,.kn button:active,.mm button:active,.w4 button:active,.cls button:active{transform:none!important}}
+    .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .row.sb{justify-content:space-between} .row>*{min-width:0;max-width:100%} .row .g{flex:1 1 auto}
+    .in{width:100%;min-height:52px;padding:8px 14px;border:1px solid #8e8e93;border-radius:12px;background:#fff} select.in{appearance:auto} textarea.in{min-height:140px;resize:vertical}
+    .fld{display:block;margin-bottom:14px} .fld>span{display:block;font-weight:600;margin-bottom:4px}
+
+    /* 주일 고르기 */
+    .wk{display:flex;gap:6px;align-items:stretch}
+    .wk>button{min-height:48px;padding:0 12px;border-radius:12px;color:var(--pri);font-weight:600;white-space:nowrap} .wk>button:first-child:before{content:'‹ ' / ''} .wk>button:last-child:after{content:' ›' / ''} .wk>button:active:not(:disabled){background:var(--fill)} .wk>button:disabled{color:#6c6c70;font-weight:500}
+    .wk label{flex:1;position:relative;min-height:48px;display:flex;align-items:center;justify-content:center;font-weight:700;border-radius:12px;text-align:center;line-height:1.2}
+    .wk label input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+    .wk label:focus-within{outline:3px solid var(--pri)}
+    .old{margin-top:6px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--rs);color:var(--rt);font-weight:700;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between}
+    .old button{min-height:46px;padding:0 16px;border-radius:12px;background:var(--red);color:#fff;font-weight:700}
+
+    /* 출석 입력 */
+    .hd{flex:none;padding:calc(14px + env(safe-area-inset-top)) 16px 6px;width:100%;max-width:560px;margin:0 auto} .hd h1{margin:0 4px 2px} .hd .wk{margin:0 -8px}
+    .l3{flex:1;min-height:90px;overflow-y:auto;width:100%;max-width:560px;margin:0 auto}
+    .l3 li>button{position:relative;width:100%;min-height:52px;padding:4px 20px 4px 58px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:1.25rem;text-align:left}
+    .l3 li>button:before{content:'';position:absolute;left:18px;top:50%;width:28px;height:28px;margin-top:-14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Ccircle cx='14' cy='14' r='12.500' stroke='%238e8e93' stroke-width='1.800'/%3E%3C/svg%3E") center/contain no-repeat}
+    .l3 li>button.cur:not(.dn):before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Ccircle cx='14' cy='14' r='12' stroke='%230062cc' stroke-width='3'/%3E%3C/svg%3E")}
+    .l3 li>button.dn:before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Ccircle cx='14' cy='14' r='13' fill='%230062cc'/%3E%3Cpath d='M8 14.5l4.2 4.2L20 10.2' stroke='%23fff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")} .l3 li>button.et:before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Ccircle cx='14' cy='14' r='13' fill='%239a5300'/%3E%3Cpath d='M8 14.5l4.2 4.2L20 10.2' stroke='%23fff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")} .l3 li>button.ab:before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Ccircle cx='14' cy='14' r='13' fill='%23c4271e'/%3E%3Cpath d='M9.5 9.5l9 9M18.5 9.5l-9 9' stroke='%23fff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+    .l3 li>button:after{content:'';position:absolute;left:58px;right:0;bottom:0;border-bottom:1px solid var(--line)}
+    .l3 b{font-weight:500} .l3 small{margin-left:8px;color:var(--sub);font-weight:500} .l3 span{color:var(--sub);text-align:right;flex:0 1 auto} .l3 .dn span{color:var(--ink);font-weight:600} .l3 .dn span[data-s='타교회']{color:var(--etct)} .l3 .dn span[data-s='결석'],.l3 .dn span.red{color:var(--red)} .l3 .dn span.red{font-weight:700}
+    .l3 .cur{background:var(--tint)} .l3 .cur b{font-weight:700;font-size:1.4375rem} .l3 .cur:not(.dn) span{color:var(--prid);font-weight:600} .l3 .er{background:var(--rs)}
+    .pn{flex:none;background:var(--pad);width:100%;max-width:560px;margin:0 auto;padding:10px 14px 14px;border-radius:20px 20px 0 0;max-height:70vh;max-height:70dvh;overflow-y:auto}
+    .ps{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;padding:0 4px;color:#48484d;font-weight:500} .ps .bad{color:var(--rt);font-weight:700}
+    .kn{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 4px 8px;min-height:54px} .kn b{font-size:1.75rem;font-weight:700;line-height:1.22;letter-spacing:-.022em} .kn button,.mm button{min-height:46px;padding:4px 16px;border-radius:23px;background:#fff;color:var(--prid);font-weight:600;white-space:nowrap;flex:none;transition:transform .15s}
+    .mm{display:flex;gap:10px;padding-bottom:12px} .mm input{flex:1;min-width:0;min-height:48px;border-radius:12px;border:1px solid #8e8e93;padding:6px 14px;background:#fff;color:var(--ink)} .mm button{color:var(--rt)}
+    .kp{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px} .kp button{grid-column:span 2;min-height:68px;border-radius:14px;background:#fff;color:var(--ink);box-shadow:0 1px 1px #00000040;font-size:1.5625rem;font-weight:600;line-height:1.1;white-space:nowrap;transition:transform .15s,background-color .15s}
+    .kp button:nth-child(n+4){grid-column:span 3;font-size:1.4375rem} .kp .ab{color:var(--red)} .kp button:active{background:var(--tint)} .kp .ab:active{background:var(--rs)}
+    .kp .on{background:var(--pri);color:#fff;font-weight:700} .kp .on:before{content:'✓ ' / ''} .kp .ab.on{background:var(--red);color:#fff}
+    .fin{padding:4px 4px 0} .fin b{display:block;font-size:1.5rem;font-weight:700;letter-spacing:-.015em} .fin p{margin:4px 0 12px;font-size:1.25rem} .fin .btn{background:#fff}
+
+    /* 목록 */
+    .ls{background:#fff;border-radius:18px;overflow:hidden;padding:0 16px} .ls>li+li{border-top:1px solid var(--line)} .ls>li>button{width:100%;min-height:58px;padding:6px 0;display:flex;flex-wrap:wrap;gap:0 10px;align-items:center;justify-content:space-between;text-align:left} .ls b{font-size:1.25rem;font-weight:600} .ls span{color:var(--sub)}
+    .gh{padding:22px 16px 8px;font-size:1.125rem;font-weight:600;color:var(--sub)}
+    .card{background:#fff;border-radius:18px;padding:16px;margin-top:12px} .card .nm{font-size:1.375rem;font-weight:700;min-height:44px;text-align:left;color:var(--prid)}
+    .w4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0} .w4 button{min-height:64px;border-radius:14px;background:var(--fill);font-weight:700;font-size:1.1875rem;line-height:1.2;padding:4px 2px;transition:transform .15s} .w4 .on{background:var(--tint);color:var(--prid)} .w4 .on small:before{content:'✓ ' / ''} .w4 small{display:block;font-weight:500}
+    .seg{display:flex;flex-wrap:wrap;gap:2px;margin:16px 0;padding:3px;border-radius:14px;background:#dcdce2} .seg button{flex:1 1 auto;min-height:46px;padding:4px 10px;border-radius:11px;font-weight:600;color:#3a3a3e} .seg .on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 4px #0000002e}
+    .cls{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px} .cls button{min-height:66px;border-radius:14px;background:#fff;font-weight:700;padding:6px;line-height:1.25;transition:transform .15s} .cls small{display:block;font-weight:500;color:var(--sub)} .cls .hit{background:var(--tint);color:var(--prid)}
+
+    /* 겹쳐 뜨는 화면 */
+    .ov{position:fixed;inset:0;z-index:40;background:#00000066;display:flex;justify-content:center;align-items:flex-end}
+    .sh{background:var(--soft);width:100%;max-width:620px;max-height:94vh;max-height:94dvh;border-radius:22px 22px 0 0;display:flex;flex-direction:column}
+    .sh>header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px 8px} .sh>div{overflow-y:auto;padding:4px 18px 18px;flex:1} .sh>footer{display:flex;gap:8px;padding:10px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)} .sh>footer .btn{flex:1}
+    @media(min-width:700px){.ov{align-items:center}.sh{border-radius:22px}}
+    .call{border-radius:18px;background:#fff;padding:14px 16px 16px;margin-bottom:12px} .call p{font-weight:600;margin-bottom:10px} .call div{display:grid;grid-template-columns:1fr 1fr;gap:10px} .call .btn{min-height:58px;font-size:1.25rem;font-weight:700} .call .t{background:var(--tint)}
+    .inf{margin:14px 0;background:#fff;border-radius:18px;padding:0 16px} .inf>div{display:flex;gap:12px;padding:12px 0} .inf>div+div{border-top:1px solid var(--line)} .inf dt{flex:0 0 6.2rem;color:var(--sub)} .inf dd{flex:1;min-width:0;font-weight:500;white-space:pre-wrap}
+    .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 18px} .chips li{padding:5px 10px;border-radius:8px;font-weight:600}
+    .P{background:var(--ok);color:var(--okt)} .E{background:var(--etc);color:var(--etct)} .A{background:var(--red);color:#fff} .N{box-shadow:inset 0 0 0 1px #b4b4ba;color:var(--sub)}
+
+    /* 전체 현황 */
+    .dash{max-width:1280px;margin:0 auto} .top{display:grid;gap:10px;margin-bottom:12px}
+    .kv{border-radius:20px;background:#fff;padding:16px} .kv .big b{display:block;font-size:2.75rem;font-weight:700;line-height:1.12;letter-spacing:-.03em}
+    .kv ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px} .kv li button{width:100%;min-height:66px;border-radius:14px;padding:4px 2px;line-height:1.2;background:var(--soft)} .kv li b{display:block;font-size:1.625rem;font-weight:700} .kv li .on{background:var(--pri);color:#fff}
+    .nl{margin:14px 0;background:#fff;border-radius:20px;padding:16px} .nl ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));column-gap:32px} .nl li{border-top:1px solid var(--line)} .nl li button{width:100%;min-height:50px;padding:4px 0;text-align:left;display:flex;flex-wrap:wrap;gap:0 10px;align-items:center} .nl li b{font-size:1.1875rem;font-weight:600} .nl h3{font-size:1.125rem;font-weight:600;margin:12px 0 6px} .nl li span{color:var(--sub)} .nl li em{font-style:normal;margin-left:auto;font-weight:600;color:var(--red)}
+    .warn{border-radius:20px;background:var(--etc);color:var(--etct);padding:14px 16px;margin:14px 0} .warn div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px} .warn button{min-height:46px;padding:4px 14px;border-radius:23px;background:#fff;color:var(--ink);font-weight:600}
+    .lg{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0;color:var(--sub);font-size:1rem} .lg i{display:inline-block;width:18px;height:18px;border-radius:4px;vertical-align:-3px;margin-right:6px}
+    .mx{table-layout:fixed} .mx th,.mx td{padding:0;text-align:center;height:2.125rem} .mx th{font-size:1rem;font-weight:600;color:var(--sub);overflow:visible;white-space:nowrap} .mx th span{display:inline-block;margin:0 -3rem} .mx th:last-child span{float:right;margin:0} .mx th:first-child{width:4.4rem} .mx td:first-child{text-align:left;font-weight:600;line-height:1.15} .mx td:first-child button{min-height:2.125rem;text-align:left;font-weight:600;font-size:1.0625rem;width:100%}
+    .mx i{display:grid;place-items:center;font-style:normal;height:1.9rem;margin:0 1px;border-radius:5px;font-size:1rem;font-weight:600} .mx .hr td{height:auto;padding:16px 0 4px;text-align:left} .mx .hr button{min-height:44px;font-size:1.1875rem;font-weight:800}
+    .bars{display:flex;align-items:flex-end;gap:3px;height:230px;margin:8px 0} .bars button{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px} .bars em{white-space:nowrap;margin:0 -2rem;font-style:normal;font-size:1rem;font-weight:600} .bars i{display:block;width:78%;border-radius:4px 4px 0 0;background:#c8d0d9} .bars button:last-child em,.bars button:last-child small{align-self:flex-end;margin:0} .bars .on i{background:var(--pri)} .bars .on em{font-weight:800} .bars small{margin:0 -3rem;height:1.4rem;white-space:nowrap;color:var(--sub)}
+    .tw{overflow-x:auto} .tb td,.tb th{padding:5px 6px;height:46px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap} .tb th{font-size:1rem;font-weight:500;color:var(--sub)} .tb td:first-child,.tb th:first-child{text-align:left} .tb button{min-height:44px;font-weight:600;text-align:left;color:var(--prid)}
+    .rt li{display:grid;grid-template-columns:minmax(4.5rem,auto) 1fr auto;gap:12px;align-items:center;min-height:44px} .rt i{display:block;height:14px;border-radius:7px;background:var(--line);overflow:hidden} .rt u{display:block;height:100%;background:var(--pri)} .rt .lo u{background:var(--red)}
+    .two{display:grid;gap:16px} .two>*{min-width:0;background:#fff;border-radius:20px;padding:16px} .pane{background:#fff;border-radius:20px;padding:16px} .pane .two{gap:16px 40px} .pane .two>*{padding:0;border-radius:0} .two .ls{padding:0;border-radius:0}
+    @media(min-width:1000px){
+    .app{flex-direction:column} .view{padding:24px 40px 40px} .nav{order:0;border-top:0;border-bottom:1px solid var(--line);padding:6px 34px;gap:4px} .nav button{flex:0 0 auto;flex-direction:row;gap:8px;min-height:48px;padding:0 18px;font-size:1.125rem} .nav svg{width:22px;height:22px} .nav .on{background:var(--tint)}
+      .top{grid-template-columns:1fr 420px 260px;align-items:center} .top h1{font-size:1.75rem}
+      .kv{display:grid;grid-template-columns:1.5fr 4fr;align-items:center;padding:16px 26px} .kv .big b{font-size:3.25rem} .kv ul{grid-template-columns:repeat(6,1fr);margin:0} .kv li button{min-height:84px} .kv li b{font-size:2rem}
+    .two{grid-template-columns:1fr 1fr;gap:20px} .two>*,.pane,.nl{padding:20px 24px} .mx th:first-child{width:7rem} .mx i{margin:0 2px}
+    }
+
+    /* 로그인 */
+    .login{flex:1;display:flex;flex-direction:column;justify-content:space-between;max-width:560px;width:100%;margin:0 auto}
+    .login .t{padding:72px 24px 24px} .login .t h1{font-size:2.25rem;margin-bottom:10px} .login .t p{font-size:1.25rem;color:var(--sub)}
+    .login .pn{background:none;padding:22px 20px calc(26px + env(safe-area-inset-bottom))} .login .pn>p{margin-top:14px;color:var(--sub)}
+    .gs{position:relative;min-height:64px} .gs .btn{position:absolute;inset:0;background:#fff;color:var(--ink);border:1px solid #747775;border-radius:32px;font-size:1.3125rem;gap:10px} .gs .real{position:absolute;inset:0;opacity:.001;overflow:hidden;display:flex;align-items:center;justify-content:center;z-index:1} .gs .real>div{transform:scaleY(1.6)}
+    .note{border-radius:16px;padding:14px 16px;margin-top:18px;background:var(--etc);color:var(--etct);font-weight:600} .note .row{margin-top:10px} .note .btn{background:#fff;color:var(--prid)}
+
+    /* 글자를 크게 쓰는 폰: 날짜를 윗줄로 올리고 제목·그림을 줄여 단추가 늘 화면 안에 남게 한다 */
+    .top>*{min-width:0}
+    .big .wk{flex-wrap:wrap;gap:0 6px;justify-content:space-between} .big .wk label{order:-1;flex:1 0 100%} .big .wk>button{padding:0 6px}
+    .big .hd{padding-top:calc(6px + env(safe-area-inset-top))} .big .hd h1,.big .kn b{font-size:1.25rem} .big .kn{min-height:0;padding-bottom:6px} .big .ps{line-height:1.2}
+    .big .kp{gap:8px} .big .kp button{min-height:56px;font-size:1.25rem} .big .nav svg{display:none} .big .pn{padding:8px 12px 10px}
+    .big .l3 li>button{padding-left:52px;padding-right:12px;flex-wrap:wrap;gap:0 10px} .big .l3 li>button:before{left:14px}
+    /* 글자에 비해 화면이 낮은 폰: 제목과 간격을 줄여 출석 단추 다섯 개가 가려지지 않게 한다 */
+    .low .hd h1{display:none} .low .hd{padding:calc(2px + env(safe-area-inset-top)) 12px 2px} .low .l3{min-height:52px}
+    .low .wk>button,.low .wk label,.low .kn button,.low .mm input,.low .mm button,.low .fail button,.low .old button{min-height:44px}
+    .low .pn{padding:4px 10px 8px;border-radius:14px 14px 0 0} .low .ps{line-height:1.15;font-size:1rem;flex-wrap:nowrap} .low .kn{min-height:44px;padding-bottom:4px} .low .mm{padding-bottom:6px}
+    .own{margin:-4px 0 16px} .own p{margin:0 0 6px} .own div{display:flex;gap:8px} .own .btn{flex:1;min-height:48px}
+    .seg.top{margin:0 0 10px} .mid .hd .seg.top{margin-bottom:6px} .mid .hd .seg.top~.seg.top~h1{display:none} .low .hd .seg.top{margin:0 0 3px;padding:2px;flex-wrap:nowrap} .low .hd .seg.top button{min-height:44px;padding:2px 4px;font-size:1rem;line-height:1.1}
+    .big.low .hd .seg.top button{font-size:max(16px,.8125rem)}
+    .low .kp{gap:6px} .low .kp button{min-height:48px;font-size:1.25rem} .big.low .kp .on:before{content:none} .low .nav{padding-top:0;padding-bottom:env(safe-area-inset-bottom)} .low .nav button{min-height:46px} .low .nav svg{display:none}
+    .low .fail{padding:4px 10px;gap:2px 8px;font-size:1rem;line-height:1.2} .low .old{margin-top:2px;padding:0 0 0 10px;gap:0 8px;font-size:1rem;line-height:1.2}
+  </style>
+</head>
+<body>
+<div style="position:fixed;top:0;right:0;z-index:99;background:#8a5a00;color:#fff;font:700 13px/1 sans-serif;padding:5px 8px;border-radius:0 0 0 8px;pointer-events:none">연습용</div>
+  <div id="root"><p style="padding:48px 16px;text-align:center">출석부를 여는 중입니다</p></div>
+  <script src="./admin-stats-utils.js?v=3.4.0"></script>
+  <script src="./app-core.js?v=3.4.1"></script>
+  <script type="text/babel" data-presets="env,react" data-type="module">
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+    const C = window.AppCore, U = window.AdminStatsUtils;
+    const NET = '인터넷 연결을 확인해 주세요';
+
+    // ──────────────── 로그인 보관 ────────────────
+    // 서버가 준 90일 출입증(S1.…)은 localStorage에, 구글 토큰(1시간)은 sessionStorage에 둔다.
+    const session = {
+      get() { try { return localStorage.getItem('session') || sessionStorage.getItem('idToken') || null; } catch (e) { return null; } },
+      set(t) { session.now = t; try { if (t.indexOf('S1.') === 0) localStorage.setItem('session', t); else sessionStorage.setItem('idToken', t); } catch (e) { /* 저장이 막힌 브라우저는 이번만 로그인 */ } },
+      clear() { session.now = null; try { localStorage.removeItem('session'); sessionStorage.removeItem('idToken'); } catch (e) { /* 위와 같음 */ } },
+      now: null,
+    };
+    session.now = session.get();
+
+    // ──────────────── 서버 요청 ────────────────
+    const API = 3; // gas/Code.gs 의 API_VERSION 과 같은 번호
+    const clock = C.createClock(); // 서버에 맞춘 시계
+    async function post(action, payload, token) {
+      const at = Date.now(), used = token || session.now;
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), 60000);
+      try {
+        const res = await fetch(window.APP_CONFIG.GAS_URL, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: stop.signal,
+          keepalive: document.visibilityState === 'hidden' || action === 'endSession',
+          body: JSON.stringify({ v: API, action, idToken: used, ...payload }),
+        });
+        if (!res.ok) throw new Error('응답 ' + res.status);
+        const json = await res.json();
+        json._at = at;
+        clock.learn(at, Date.now(), json.now);
+        // 지금 쓰는 출입증이 끝났을 때만 로그인 화면으로. 예전 출입증의 늦은 응답은 무시한다.
+        if (!json.ok && ['token_expired', 'invalid_token', 'no_token'].includes(json.code) && used === session.now) {
+          session.clear(); forget();
+          window.dispatchEvent(new CustomEvent('app:expired'));
+        }
+        return json;
+      } finally { clearTimeout(timer); }
+    }
+
+    // 읽은 것은 2분 동안 다시 쓴다. 무엇을 고치면 관련된 것을 버린다.
+    const cache = new Map();
+    function read(action, payload) {
+      const key = action + JSON.stringify(payload || {});
+      const hit = cache.get(key);
+      if (hit && Date.now() - hit.t < 120000) return hit.p;
+      const p = post(action, payload);
+      const rec = { t: Date.now(), p };
+      cache.set(key, rec);
+      const drop = () => { if (cache.get(key) === rec) cache.delete(key); };
+      p.then((r) => { if (!r.ok) drop(); }, drop);
+      return p;
+    }
+    function forget() { cache.clear(); }
+    async function write(action, payload) {
+      try { const r = await post(action, payload); forget(); return r; } catch (e) { forget(); return { ok: false, code: 'network' }; }
+    }
+    function say(r) {
+      if (r.code === 'sheet_setup') return '시트 준비가 덜 됐습니다. 관리자에게 알려 주세요. ' + (r.message || '');
+      return { network: NET, busy: '다른 선생님이 저장하는 중입니다. 조금 뒤에 다시 눌러 주세요', forbidden: '볼 수 있는 권한이 없습니다', not_found: '명단에서 찾을 수 없는 학생입니다',
+        old: '2주 넘게 저장되지 않은 출석입니다. 지금 저장할지, 버릴지 골라 주세요',
+        old_app: '앱이 새로 바뀌었습니다. 화면을 닫고 다시 열어 주세요',
+        bad_date: '날짜가 맞지 않습니다. 폰의 날짜를 확인해 주세요', token_expired: '다시 로그인해 주세요' }[r.code] || r.message || '잠시 뒤에 다시 해 주세요 (' + r.code + ')';
+    }
+
+    // ──────────────── 출석 저장 차례 ──────────────── 화면을 옮겨도 살아 있다.
+    const watchers = new Set();
+    let owner = null; // 저장 목록의 주인(로그인한 사람)
+    const ownKey = () => 'unsaved:' + owner;
+    const unsaved = () => { try { return JSON.parse(localStorage.getItem(ownKey()) || '[]'); } catch (e) { return []; } }; // 깨진 기록은 버린다
+    const queue = C.createQueue({
+      stamp: clock.now,
+      send: (date, items) => (session.now ? post('setAttendanceBatch', { date, items }).finally(forget) : Promise.resolve({ ok: false, code: 'no_token' })), // 로그인이 풀렸으면 다시 들어온 뒤에 보낸다
+      onChange: () => watchers.forEach((f) => f()),
+      store: (mine, held) => { if (!owner) return; try { const list = C.mixUnsaved(unsaved(), held, mine); if (list.length) localStorage.setItem(ownKey(), JSON.stringify(list)); else localStorage.removeItem(ownKey()); } catch (e) { /* 저장 공간이 없으면 화면에만 */ } },
+    });
+    function useQueue() {
+      const [, tick] = useState(0);
+      useEffect(() => { const f = () => tick((n) => n + 1); watchers.add(f); return () => watchers.delete(f); }, []);
+      return queue;
+    }
+    function claimQueue(email) {
+      if (owner === email) { queue.retry(['token_expired', 'invalid_token', 'no_token']); return; }
+      owner = null; queue.clear(); owner = email;
+      queue.restore(unsaved());
+    }
+
+    // 로그아웃한 출입증. 서버가 끊었다고 답할 때까지 적어 두고 다시 보낸다.
+    const ended = {
+      mem: [],
+      get() { try { return JSON.parse(localStorage.getItem('ended') || '[]'); } catch (e) { return ended.mem; } },
+      set(l) { ended.mem = l; try { if (l.length) localStorage.setItem('ended', JSON.stringify(l)); else localStorage.removeItem('ended'); } catch (e) { /* 화면이 열려 있는 동안만 */ } },
+    };
+    async function endSessions(n) {
+      for (const t of ended.get()) {
+        try { const r = await post('endSession', {}, t); if (r.ok) ended.set(ended.get().filter((x) => x !== t)); } catch (e) { /* 아래에서 다시 */ }
+      }
+      if (ended.get().length && n < 6) setTimeout(() => endSessions(n + 1), C.backoff(n));
+    }
+    endSessions(1); window.addEventListener('online', () => endSessions(1));
+
+    const unpack = (rows) => (rows || []).map((r) => ({ date: r[0], studentId: r[1], status: r[2], memo: r[3], cls: r[4], name: r[5] || '' }));
+    const clsName = (c) => (c === '새가족' || c === '반배정 전' ? c : c + ' 반');
+    const ko = (a, b) => a.localeCompare(b, 'ko');
+    const byName = (a, b) => ko(a.name, b.name);
+    const classNames = (students) => Array.from(new Set(students.map((s) => s.cls))).sort((a, b) => (a === '새가족' || a === '반배정 전') - (b === '새가족' || b === '반배정 전') || ko(a, b));
+
+    // calls: [[요청, 내용], …]. 하나라도 실패하면 숫자를 보여 주지 않고 error 를 준다.
+    function useLoad(calls) {
+      const key = JSON.stringify(calls);
+      const [st, setSt] = useState({});
+      const [n, setN] = useState(0);
+      useEffect(() => {
+        let off = false;
+        Promise.all(calls.map(([a, p]) => read(a, p))).then((rs) => {
+          if (off) return;
+          const bad = rs.find((r) => !r.ok);
+          setSt(bad ? { key, error: say(bad) } : { key, data: rs });
+        }, () => { if (!off) setSt({ key, error: NET }); });
+        return () => { off = true; };
+      }, [key, n]);
+      const cur = st.key === key ? st : {};
+      const reload = useCallback((blank) => { forget(); if (blank) setSt({}); setN((x) => x + 1); }, []);
+      return { data: cur.data, error: cur.error, reload };
+    }
+    // 불러오지 못했으면 입력도 숫자도 막고 「다시 불러오기」만 보인다.
+    function Wait({ load }) {
+      if (!load.error) return <div className="msg" role="status">불러오는 중입니다</div>;
+      return <div className="msg" role="alert"><p className="red">불러오지 못했습니다</p><p>{load.error}</p><button className="btn k xl" onClick={() => load.reload(true)}>다시 불러오기</button></div>;
+    }
+
+    // ──────────────── 공통 조각 ────────────────
+    function WeekBar({ day, warn }) {
+      const past = day.date !== day.sunday;
+      const pick = (e) => { if (e.target.value) day.go(C.sundayOf(e.target.value)); };
+      return (
+        <div>
+          <div className="wk">
+            <button onClick={() => day.go(C.shiftDays(day.date, -7))}>지난주</button>
+            <label>{C.monthDay(day.date)} 주일
+              <input type="date" value={day.date} max={day.sunday} onChange={pick} aria-label="주일 고르기" onClick={(e) => { try { e.target.showPicker(); } catch (x) { /* 폰은 저절로 열린다 */ } }} />
+            </label>
+            <button onClick={() => day.go(C.shiftDays(day.date, 7))} disabled={!past}>다음 주</button>
+          </div>
+          {past && (warn
+            ? <div className="old" role="status"><span>{C.monthDay(day.date)} 고치는 중</span><button onClick={() => day.go(day.sunday)}>이번 주로</button></div>
+            : <button className="btn w" style={{ marginTop: 6 }} onClick={() => day.go(day.sunday)}>이번 주로</button>)}
+        </div>
+      );
+    }
+
+    // 폰의 뒤로 단추로도 닫힌다.
+    let sheets = 0; // 열려 있는 수. 한 화면에서 다른 화면으로 바뀔 때는 뒤로 가지 않는다.
+    function Sheet({ title, onClose, children, foot }) {
+      const close = useRef(onClose); close.current = onClose;
+      useEffect(() => {
+        const mark = () => { if (!(history.state && history.state.sheet)) history.pushState({ sheet: 1 }, ''); };
+        sheets++; mark();
+        let on = true;
+        const pop = () => { close.current(); setTimeout(() => { if (on) mark(); }, 0); }; // 닫기를 취소했으면 뒤로 단추를 다시 받는다
+        const esc = (e) => { if (e.key === 'Escape') close.current(); };
+        window.addEventListener('popstate', pop); window.addEventListener('keydown', esc);
+        return () => { window.removeEventListener('popstate', pop); window.removeEventListener('keydown', esc); on = false; sheets--; setTimeout(() => { if (!sheets && history.state && history.state.sheet) history.back(); }, 0); };
+      }, []);
+      return (
+        <div className="ov" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+          <section className="sh" role="dialog" aria-modal="true" aria-label={title}>
+            <header><h1>{title}</h1><button className="btn" onClick={onClose}>닫기</button></header>
+            <div>{children}</div>
+            {foot && <footer>{foot}</footer>}
+          </section>
+        </div>
+      );
+    }
+
+    // ──────────────── 출석 입력 (선생님 폰) ────────────────
+    function Attend({ me, day, toast, cls, setCls }) {
+      const name = !me.all ? me.teacher : cls || (me.classCount ? me.teacher : ''); // 전체를 보는 사람은 반을 고른다. 맡은 반이 있으면 그 반부터
+      const load = useLoad([me.all ? ['getAllRosters', { tag: day.tag }] : ['getRoster', { tag: day.tag }]]
+        .concat(name ? [['getAttendance', { from: day.from, tag: day.tag, ...(me.all ? { classFilter: name } : {}) }]] : []));
+      if (!load.data) return <Wait load={load} />;
+      const [r, a] = load.data;
+      const pick = me.all && <select className="in" style={{ marginBottom: 8 }} value={name} onChange={(e) => setCls(e.target.value)} aria-label="반 고르기">{!name && <option value="">반 고르기</option>}{classNames(r.students).map((c) => <option key={c} value={c}>{clsName(c)}</option>)}</select>;
+      if (!name) return <div className="view"><div className="wrap"><h1>출석을 넣을 반을 고르세요</h1><div style={{ margin: '12px 0' }}>{pick}</div><Foot me={me} /></div></div>;
+      return <Board key={name} title={clsName(name)} students={me.all ? r.students.filter((s) => s.cls === name) : r.students} noId={r.noId} rows={unpack(a.rows)} readAt={a._at} day={day} toast={toast} me={me}>{pick}</Board>;
+    }
+
+    // 번호가 없으면 출석을 이을 수 없어 명단에서 빠진다. 누가 빠졌는지 알린다.
+    function NoId({ names, me }) {
+      if (!names || !names.length) return null;
+      return <div className="note" role="alert">학생번호가 없어 명단에서 빠진 학생 {names.length}명: {names.join(', ')}. {me.all ? '시트의 「학생」 탭에 학생번호를 적어 주세요.' : '관리자에게 알려 주세요.'}</div>;
+    }
+
+    function Board({ title, students, noId, rows, readAt, day, toast, me, children }) {
+      const q = useQueue();
+      const date = day.date;
+      const [sel, setSel] = useState({}); // { date, id }. 고른 학생이 없으면 아직 안 누른 첫 학생, 다 눌렀으면 결과
+      const all = q.merge(rows, readAt);
+      const at = {};
+      all.forEach((x) => { if (x.date === date) at[x.studentId] = x; });
+      const shown = students.filter((s) => !(s.joined > date) || at[s.id]); // 등록하기 전 주일에는 새가족을 묻지 않는다(현황의 셈과 같다)
+      const list = useMemo(() => shown.sort(byName), [students, shown.map((s) => s.id).join()]);
+      const isDone = (id) => !!(at[id] && at[id].status);
+      const ids = list.map((s) => s.id);
+      const curId = sel.date === date && ids.includes(sel.id) ? sel.id : (ids.find((id) => !isDone(id)) || null);
+      const cur = list.find((s) => s.id === curId) || null;
+      const mine = cur ? at[cur.id] : null;
+      const left = ids.filter((id) => !isDone(id)).length;
+      const bad = ids.filter((id) => at[id] && at[id].state === 'error').length;
+      const busy = ids.some((id) => at[id] && at[id].state && at[id].state !== 'error');
+      const go = (id) => { q.hurry(); setSel({ date, id }); }; // 적던 메모부터 보내고 옮긴다
+      const box = useRef(null);
+
+      useEffect(() => { const el = box.current && box.current.querySelector('.cur'); if (el) el.scrollIntoView({ block: 'nearest' }); }, [curId, date]);
+      useEffect(() => { if (box.current && !box.current.querySelector('.cur')) box.current.scrollTop = 0; }, [date]);
+
+      // 지난주까지 이어진 결석
+      const streak = useMemo(() => {
+        const m = {};
+        U.buildStreaks({ list: list.map((s) => ({ id: s.id, name: s.name })), rows, date: C.shiftDays(date, -7) }).forEach((s) => { m[s.id] = s.weeks; });
+        return m;
+      }, [list, rows, date]);
+
+      const shownNow = () => ({ status: mine ? mine.status : '', memo: mine ? mine.memo : '' }); // 지금 화면에 보이는 값
+      const press = (st) => {
+        if (!cur || !day.check()) return; // 그 사이 주일이 바뀌었으면 저장하지 않는다
+        const next = C.nextId(ids, isDone, cur.id);
+        if (mine && mine.status === st && mine.state !== 'error' && !mine.ask) { go(next); return; }
+        const memo = mine ? mine.memo : '';
+        q.put(date, cur.id, st, memo, 0, false, shownNow());
+        // 적어 둔 메모가 있으면 말없이 넘어가지 않고 그 학생에 머문다.
+        if (memo) { go(cur.id); toast(st + '로 고쳤습니다. 메모도 맞는지 보세요'); } else go(next);
+      };
+      const wipe = () => { if (!day.check()) return; if (mine.memo && !confirm('메모 「' + mine.memo + '」도 함께 지워집니다. 지울까요?')) return; q.put(date, cur.id, '', '', 0, false, shownNow()); go(cur.id); };
+      const sum = U.summarize(list.map((s) => ({ status: isDone(s.id) ? at[s.id].status : '미입력' })));
+      const state = bad ? <span className="bad" role="alert">저장 안 됨 {bad}명</span> : <span role="status">{busy ? '저장하는 중' : left === list.length ? '' : '저장됨'}</span>;
+
+      return (
+        <>
+          <div className="hd">
+            {children}
+            <h1>{title} {list.length}명</h1>
+            <WeekBar day={day} warn />
+          </div>
+          <ul className="l3" ref={box}>
+            {list.map((s) => {
+              const x = isDone(s.id) ? at[s.id] : null, on = curId === s.id;
+              return (
+                <li key={s.id}><button className={[on && 'cur', x && 'dn', x && x.status === '결석' && 'ab', x && x.status === '타교회' && 'et', x && x.state === 'error' && 'er'].filter(Boolean).join(' ')} aria-current={on || undefined} onClick={() => go(s.id)}>
+                  <b>{s.name}{s.state === '장결' && <small>장결</small>}{s.tag && <small>{s.tag}</small>}</b>
+                  {x ? <span data-s={x.status} className={x.state === 'error' ? 'red' : ''}>{x.status}{x.memo ? ' · ' + x.memo : ''}{x.state === 'error' ? ' · 저장 안 됨' : ''}</span>
+                    : <span>{streak[s.id] ? streak[s.id] + '주째 결석' : on ? '지금 차례' : ''}</span>}
+                </button></li>
+              );
+            })}
+            {list.length === 0 && <li className="msg">학생이 없습니다</li>}
+            <li style={{ padding: '0 20px' }}><NoId names={noId} me={me} /><Foot me={me} /></li>
+          </ul>
+          {list.length > 0 && (
+            <div className="pn">
+              <div className="ps"><span>{left ? left + '명 남았습니다' : '모두 눌렀습니다'}</span>{state}</div>
+              {!cur ? (
+                <div className="fin" aria-live="polite">
+                  <b>{bad ? '저장 안 된 학생이 있습니다' : busy ? '저장하는 중입니다' : '모두 저장됐습니다'}</b>
+                  <p>출석 {sum.present}명, 결석 {sum['결석']}명<br /><span style={{ fontSize: '1.125rem' }}>{U.PRESENT.filter((k) => sum[k]).map((k) => k + ' ' + sum[k]).join(', ')}</span></p>
+                  <button className="btn w" onClick={() => go(ids[ids.length - 1])}>앞 학생</button>
+                </div>
+              ) : (
+                <>
+                  <div className="kn"><b>{cur.name}</b>{ids[0] !== cur.id && <button onClick={() => go(ids[ids.indexOf(cur.id) - 1])}>앞 학생</button>}</div>
+                  {isDone(cur.id) && (
+                    <div className="mm">
+                      <input value={mine.memo} maxLength={200} readOnly={!!mine.ask} aria-label={cur.name + ' 메모'} placeholder={mine.status === '결석' ? '결석 이유(안 적어도 됨)' : mine.status === '타교회' ? '교회 이름(안 적어도 됨)' : '메모(안 적어도 됨)'}
+                        onChange={(e) => q.put(date, cur.id, mine.status, e.target.value, 900, true, shownNow())} onBlur={() => q.hurry()} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) go(C.nextId(ids, isDone, cur.id)); }} />
+                      <button onClick={wipe}>지우기</button>
+                    </div>
+                  )}
+                  <div className="kp">{U.STATUSES.map((k) => <button key={k} data-s={k} className={(k === '결석' ? 'ab ' : '') + (mine && mine.status === k ? 'on' : '')} aria-pressed={!!mine && mine.status === k} aria-label={cur.name + ' ' + k} onClick={() => press(k)}>{k}</button>)}</div>
+                </>
+              )}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    // ──────────────── 학생명단 ────────────────
+    function Roster({ me, day, toast, open }) {
+      const all = me.all;
+      const load = useLoad([all ? ['getAllRosters', { tag: day.tag }] : ['getRoster', { tag: day.tag }]]);
+      const [word, setWord] = useState('');
+      const [cls, setCls] = useState('');
+      const [adding, setAdding] = useState(false);
+      if (!load.data) return <div className="view"><Wait load={load} /></div>;
+      const d = load.data[0];
+      const classes = classNames(d.students);
+      const key = word.replace(/\s/g, '');
+      const list = d.students.filter((s) => (!cls || s.cls === cls) && (!key || s.name.replace(/\s/g, '').includes(key))).sort(byName);
+      const target = all ? cls : me.teacher;
+      const canAdd = target && target !== '새가족' && target !== '반배정 전';
+      return (
+        <div className="view"><div className="wrap">
+          <div className="row sb"><h1>{all ? '학생명단' : clsName(me.teacher)} {list.length}명</h1>{canAdd && <button className="btn" onClick={() => setAdding(true)}>학생 추가</button>}</div>
+          {all && (
+            <div className="row" style={{ margin: '12px 0' }}>
+              <input className="in" style={{ flex: '1 1 180px', width: 'auto' }} type="search" value={word} onChange={(e) => setWord(e.target.value)} placeholder="이름으로 찾기" aria-label="이름으로 찾기" />
+              <select className="in" style={{ flex: '1 1 160px', width: 'auto' }} value={cls} onChange={(e) => setCls(e.target.value)} aria-label="반 고르기"><option value="">전체 반</option>{classes.map((c) => <option key={c} value={c}>{clsName(c)}</option>)}</select>
+            </div>
+          )}
+          <p className="sub" style={{ margin: '4px 0 10px' }}>이름을 누르면 전화하거나 정보를 볼 수 있습니다.</p>
+          <NoId names={d.noId} me={me} />
+          {list.length === 0 && <div className="msg">{key ? '찾는 학생이 없습니다' : '학생이 없습니다'}</div>}
+          {(all && !key ? classes : ['']).filter((c) => !c || !cls || c === cls).map((c) => {
+            const part = c ? list.filter((s) => s.cls === c) : list;
+            return part.length > 0 && <div key={c}>
+              {c && !cls && <div className="gh">{clsName(c)} {part.length}명</div>}
+              <ul className="ls">{part.map((s) => <li key={s.id}><button onClick={() => open(s.id)}><b>{s.name}</b><span>{[all && !c && clsName(s.cls), s.grade, s.state === '장결' && '장결'].filter(Boolean).join(' · ')}</span></button></li>)}</ul>
+            </div>;
+          })}
+          {all && <Revoke teachers={d.teachers} toast={toast} />}
+          <Foot me={me} />
+          {adding && <StudentForm title={'학생 추가 · ' + clsName(target)} toast={toast} onClose={() => setAdding(false)}
+            save={(fields, x) => write('addStudent', { fields, classFilter: target, ...x })} done={() => { setAdding(false); toast('학생을 추가했습니다'); load.reload(); }} />}
+        </div></div>
+      );
+    }
+
+    // 폰을 잃어버린 선생님의 로그인을 모든 기기에서 끊는다.
+    function Revoke({ teachers, toast }) {
+      const [name, setName] = useState('');
+      const run = async () => {
+        if (!confirm(name + ' 선생님의 로그인을 모든 기기에서 끊을까요?')) return;
+        const r = await write('revokeSessions', { teacher: name });
+        toast(r.ok ? '로그인을 끊었습니다' : say(r)); if (r.ok) setName('');
+      };
+      return (
+        <div className="card" style={{ marginTop: 28 }}>
+          <h2>선생님이 폰을 잃어버렸을 때</h2><p style={{ margin: '6px 0 10px' }}>이름을 고르면 그 선생님의 로그인이 모든 기기에서 끊깁니다.</p>
+          <div className="row"><select className="in g" style={{ width: 'auto' }} value={name} onChange={(e) => setName(e.target.value)} aria-label="선생님 고르기"><option value="">선생님 고르기</option>{teachers.filter((t) => t.login).map((t) => t.name).sort(ko).map((n) => <option key={n}>{n}</option>)}</select>
+            <button className="btn r" disabled={!name} onClick={run}>로그인 끊기</button></div>
+        </div>
+      );
+    }
+
+    // ──────────────── 신상기록 ────────────────
+    function Call({ who, value }) {
+      const list = C.parsePhones(value);
+      if (!list.length) return <div className="call"><p>{who} 연락처 {value ? '「' + value + '」는 전화번호가 아닙니다' : '없음'}</p></div>;
+      return list.map((p, i) => {
+        const label = who + (p.tag ? '(' + p.tag + ')' : '');
+        return <div className="call" key={i}><p>{label} {p.text}</p><div><a className="btn t" href={'tel:' + p.num} aria-label={label + ' 전화 걸기'}>전화</a><a className="btn s" href={'sms:' + p.num} aria-label={label + ' 문자 보내기'}>문자</a></div></div>;
+      });
+    }
+
+    const kindOf = (st) => (st === '결석' ? 'A' : st === '타교회' ? 'E' : U.isPresent(st) ? 'P' : 'N');
+
+    const PARENTS = ['아버지', '어머니', '보호자']; // 보호자: 할머니 같은 다른 보호자, 또는 누구 것인지 모르는 성함과 번호
+    function Detail({ id, me, toast, onClose }) {
+      const load = useLoad([['getStudentDetail', { studentId: id }]]);
+      const [edit, setEdit] = useState(false);
+      if (!load.data) return <Sheet title="신상기록" onClose={onClose}><Wait load={load} /></Sheet>;
+      const { student: s, cls, rows } = load.data[0];
+      if (edit) return <StudentForm title={s['이름'] + ' 정보 고치기'} start={s} toast={toast} onClose={() => setEdit(false)} save={(fields) => write('updateStudent', { studentId: id, fields, was: Object.fromEntries(Object.keys(fields).map((k) => [k, s[k] || ''])) })}
+        done={() => { setEdit(false); toast('고쳤습니다'); load.reload(true); window.dispatchEvent(new CustomEvent('app:changed')); }} />;
+      const info = [['학년', s['학년']], ['성별', s['성별']], ['학교', s['학교']], ['생년월일', s['생년월일']], ...PARENTS.filter((k) => !C.parsePhones(s[k + ' 연락처']).length).map((k) => [k, s[k]]), ['주소', s['주소']], ['신급', s['신급']], ['비고', s['비고']], ['초등학교', s['초등학교']], ['새가족 등록', s['새가족 등록일']], ['새가족 교사', s['새가족 교사']], ['등반일', s['등반일']]];
+      const always = ['학년', '학교', '생년월일', '주소', '신급', '비고'];
+      return (
+        <Sheet title={s['이름']} onClose={onClose} foot={<button className="btn" onClick={() => setEdit(true)}>정보 고치기</button>}>
+          <p className="sub" style={{ marginBottom: 12 }}>{[clsName(cls), s['학년'], s['상태'] !== '재적' && s['상태'] !== cls && s['상태']].filter(Boolean).join(' · ')}</p>
+          <Call who="학생" value={s['연락처']} />
+          {PARENTS.filter((k) => s[k + ' 연락처']).map((k) => <Call key={k} who={k + (s[k] ? ' ' + s[k] : '')} value={s[k + ' 연락처']} />)}
+          {!PARENTS.some((k) => s[k + ' 연락처']) && <Call who="부모님" value="" />}
+          <dl className="inf">{info.filter(([k, v]) => v || always.includes(k)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '적힌 것 없음'}{k === '주소' && v && <><br /><a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', minHeight: 44, alignItems: 'center' }}>지도에서 보기</a></>}</dd></div>)}</dl>
+          <h2>최근 출석</h2>
+          {rows.length === 0 ? <p className="sub">출석 기록이 없습니다</p> : <ul className="chips">{unpack(rows).map((r) => <li key={r.date} data-s={r.status} className={kindOf(r.status)}>{U.dateLabel(r.date)} {r.status}{r.memo ? ' · ' + r.memo : ''}</li>)}</ul>}
+        </Sheet>
+      );
+    }
+
+    const FIELDS = [['이름'], ['학년', U.GRADES], ['성별', ['남', '여']], ['연락처', 'tel', '010-0000-0000'], ['생년월일', 'text', '예: 2012-03-05'], ['학교'], ['아버지', 'text', '성함'], ['아버지 연락처', 'tel', '010-0000-0000'], ['어머니', 'text', '성함'], ['어머니 연락처', 'tel', '010-0000-0000'], ['보호자', 'text', '할머니 등 다른 보호자'], ['보호자 연락처', 'text', '010-0000-0000'], ['주소'], ['신급'], ['초등학교'], ['비고']];
+    function StudentForm({ title, start, joined, staff, mentor, toast, onClose, save, done }) {
+      const [f, setF] = useState(() => { const o = {}; FIELDS.forEach(([k]) => { o[k] = start ? start[k] || '' : ''; }); return o; });
+      const [came, setCame] = useState(joined || '');
+      const [who, setWho] = useState(mentor || '');
+      const [busy, setBusy] = useState(false);
+      const run = async (x) => {
+        const out = {};
+        FIELDS.forEach(([k]) => { const v = k === '생년월일' ? C.tidyBirth(f[k]) : f[k].trim(); if (!start || v !== (start[k] || '')) out[k] = v; });
+        if (!f['이름'].trim()) { toast('이름을 적어 주세요'); return; }
+        if (start && !Object.keys(out).length) { onClose(); return; }
+        setBusy(true);
+        const r = await save(out, { ...(joined ? { joined: came, mentor: who } : {}), ...x });
+        setBusy(false);
+        if (r.ok) done();
+        else if (r.code === 'duplicate') { if (confirm('같은 이름의 학생이 ' + (r.message ? '「' + clsName(r.message) + '」에 ' : '') + '이미 있습니다.\n다른 학생이면 확인을 누르세요.')) run({ force: true }); }
+        else toast(say(r));
+      };
+      const leave = () => { const dirty = FIELDS.some(([k]) => f[k] !== (start ? start[k] || '' : '')); if (!dirty || confirm('적은 내용을 저장하지 않고 닫을까요?')) onClose(); };
+      return (
+        <Sheet title={title} onClose={leave} foot={<><button className="btn" onClick={leave} disabled={busy}>취소</button><button className="btn k" onClick={() => run()} disabled={busy}>{busy ? '저장하는 중' : '저장'}</button></>}>
+          {joined && <label className="fld"><span>처음 온 날</span><input className="in" type="date" value={came} max={C.today(clock.now())} onChange={(e) => setCame(e.target.value)} /></label>}
+          {joined && <label className="fld"><span>새가족 교사</span><select className="in" value={who} onChange={(e) => setWho(e.target.value)}><option value="">나중에 정하기</option>{staff.map((t) => <option key={t}>{t}</option>)}</select></label>}
+          {FIELDS.map(([k, t, hint]) => (<React.Fragment key={k}>
+            <label className="fld"><span>{k}{k === '이름' ? ' (꼭 적어 주세요)' : ''}</span>
+              {Array.isArray(t) ? <select className="in" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">고르기</option>{(t.includes(f[k]) || !f[k] ? t : t.concat(f[k])).map((o) => <option key={o}>{o}</option>)}</select>
+                : <input className="in" type={t || 'text'} value={f[k]} placeholder={hint || ''} maxLength={500} autoComplete="off" onChange={(e) => setF({ ...f, [k]: e.target.value })} />}
+            </label>
+            {k === '보호자 연락처' && C.parsePhones(f[k]).map((p, i) => (
+              <div className="own" key={p.num + i}><p>{p.text}{p.tag ? '(' + p.tag + ')' : ''} 누구 번호인지 아시면 눌러 주세요</p>
+                <div>{['아버지', '어머니'].map((w) => <button key={w} type="button" className="btn" disabled={!!f[w + ' 연락처'].trim()} onClick={() => setF({ ...f, [w + ' 연락처']: p.text, [k]: C.takePhone(f[k], i) })}>{w} 번호</button>)}</div></div>
+            ))}
+          </React.Fragment>))}
+        </Sheet>
+      );
+    }
+
+    // ──────────────── 새가족 ────────────────
+    function Newcomers({ me, day, toast, open }) {
+      const load = useLoad([['getNewcomers', { from: day.from, tag: day.tag }]]);
+      const [mode, setMode] = useState('study');
+      const [adding, setAdding] = useState(false);
+      const [target, setTarget] = useState(null); // 반을 고르는 중인 학생
+      const [busy, setBusy] = useState('');
+      const [scope, setScope] = useState('');     // 내 새가족 / 전체. 처음 열 때 정하고, 담당을 바꿔도 저절로 넘어가지 않는다
+      const [giving, setGiving] = useState(null); // 새가족 교사를 정하는 중인 학생
+      const first = load.data && (load.data[0].students.some((s) => s.mentor === me.teacher) ? 'mine' : 'all');
+      useEffect(() => { if (first && !scope) setScope(first); }, [first]);
+      if (!load.data) return <div className="view"><Wait load={load} /></div>;
+      const d = { staff: [], ...load.data[0] };
+      const isStaff = d.staff.includes(me.teacher), my = d.students.filter((s) => s.mentor === me.teacher), alone = d.students.filter((s) => !s.mentor);
+      const onlyMine = isStaff && (scope || first) === 'mine';
+      const seen = onlyMine ? my : d.students;
+      const pickScope = isStaff && <div className="seg top"><button className={onlyMine ? 'on' : ''} aria-pressed={onlyMine} onClick={() => setScope('mine')}>내 새가족 {my.length}명</button><button className={onlyMine ? '' : 'on'} aria-pressed={!onlyMine} onClick={() => setScope('all')}>전체 {d.students.length}명{alone.length > 0 && onlyMine ? ' (담당 없음 ' + alone.length + ')' : ''}</button></div>;
+      const seg = <div className="seg top"><button className={mode === 'study' ? 'on' : ''} aria-pressed={mode === 'study'} onClick={() => setMode('study')}>4주 공부·등반</button><button className={mode === 'att' ? 'on' : ''} aria-pressed={mode === 'att'} onClick={() => setMode('att')}>주일 출석</button></div>;
+      if (mode === 'att') return <Board title={onlyMine ? '내 새가족' : '새가족'} students={onlyMine ? my : d.students.map((s) => ({ ...s, tag: s.mentor || '담당 없음' }))} noId={d.noId} rows={unpack(d.rows)} readAt={d._at} day={day} toast={toast} me={me}>{seg}{pickScope}</Board>;
+
+      const act = async (id, action, payload, good) => {
+        setBusy(id);
+        const r = await write(action, { studentId: id, ...payload });
+        setBusy('');
+        toast(r.ok ? good : say(r));
+        const late = r.code === 'changed'; // 그 사이 다른 사람이 정했다. 창을 닫고 다시 읽는다
+        if (r.ok || late) load.reload();
+        return r.ok || late;
+      };
+      const week = (s, w) => {
+        const was = s.weeks[w - 1];
+        if (was ? confirm(s.name + ' 학생의 ' + w + '주 공부 표시(' + C.monthDay(was) + ')를 취소할까요?') : day.check()) act(s.id, 'setNewcomerProgress', { week: w, date: was ? '' : day.date }, was ? w + '주 표시를 취소했습니다' : w + '주 공부를 적었습니다');
+      };
+      const count = (s) => s.weeks.filter(Boolean).length;
+      const choose = async (name) => {
+        const s = target;
+        if (s.graduated !== undefined) { if (await act(s.id, 'setGraduationClass', { targetTeacher: name }, clsName(name) + '으로 옮겼습니다')) setTarget(null); return; }
+        const n = count(s);
+        if (!confirm((n < 4 ? '4주 공부 가운데 ' + n + '주만 마쳤습니다. 그래도 ' : '') + s.name + ' 학생을 ' + clsName(name) + '으로 등반할까요?')) return;
+        if (await act(s.id, 'graduate', { targetTeacher: name, early: n < 4 }, s.name + ' 학생이 ' + clsName(name) + ' 출석부에 들어갔습니다')) setTarget(null);
+      };
+      const year = day.sunday.slice(0, 4);
+      // 담당이 없는 새가족을 맨 위에, 그다음 내 새가족, 나머지는 선생님 이름 차례
+      const groups = Array.from(new Set(seen.map((s) => s.mentor))).sort((a, b) => !!a - !!b || (b === me.teacher) - (a === me.teacher) || ko(a, b))
+        .map((name) => ({ name, list: seen.filter((s) => s.mentor === name).sort((a, b) => count(b) - count(a) || byName(a, b)) }));
+      const today = {}; queue.merge(unpack(d.rows), d._at).forEach((x) => { if (x.date === day.date && x.status) today[x.studentId] = x.status; });
+      const line = (l) => { const on = l.filter((s) => !(s.joined > day.date) || today[s.id]), n = (f) => on.filter(f).length, none = n((s) => !today[s.id]); return '출석 ' + n((s) => U.isPresent(today[s.id])) + ', 결석 ' + n((s) => today[s.id] === '결석') + (none ? ', 미입력 ' + none : ''); };
+      const give = async (name) => { if (await act(giving.id, 'setNewcomerTeacher', { teacher: name, was: giving.mentor }, name ? giving.name + ' 학생을 ' + name + ' 선생님이 맡습니다' : '담당을 비웠습니다')) setGiving(null); };
+      const grads = d.graduates.slice().sort((a, b) => (a.graduated < b.graduated ? 1 : -1));
+      return (
+        <div className="view"><div className="wrap">
+          {seg}{pickScope}
+          <div className="row sb" style={{ marginBottom: 10 }}><h1>공부 중 {seen.length}명</h1><button className="btn k" onClick={() => setAdding(true)}>새가족 등록</button></div>
+          <p className="sub" style={{ marginBottom: 6 }}>공부한 주일을 맞추고 1주부터 4주까지 누르세요.</p>
+          <WeekBar day={day} warn />
+          <NoId names={d.noId} me={me} />
+          {seen.length === 0 && <div className="msg">{onlyMine ? '맡은 새가족이 없습니다' : '공부 중인 새가족이 없습니다'}</div>}
+          {groups.map((g) => <React.Fragment key={g.name}>
+          {!onlyMine && <h2 style={{ marginTop: 24 }}>{g.name ? g.name + ' 선생님' : '담당 없음'} {g.list.length}명<small className="sub" style={{ display: 'block', fontWeight: 400 }}>{C.monthDay(day.date)} {line(g.list)}</small></h2>}
+          {g.list.map((s) => {
+            const n = count(s), wait = busy === s.id;
+            return (
+              <section className="card" key={s.id} aria-label={s.name}>
+                <div className="row sb"><button className="nm" onClick={() => open(s.id)}>{s.name}</button><span className="sub">{[s.grade, s.joined && C.monthDay(s.joined) + ' 등록'].filter(Boolean).join(' · ')}</span></div>
+                {(s.mentor || !d.staff.length) ? null : <button className="btn k w" disabled={wait} onClick={() => setGiving(s)}>담당 정하기</button>}
+                <div className="w4">{[1, 2, 3, 4].map((w) => <button key={w} disabled={wait} aria-pressed={!!s.weeks[w - 1]} className={s.weeks[w - 1] ? 'on' : ''} onClick={() => week(s, w)}>{w}주<small>{s.weeks[w - 1] ? U.dateLabel(s.weeks[w - 1]) : '안 함'}</small></button>)}</div>
+                {n === 4 ? <button className="btn now xl w" disabled={wait} onClick={() => setTarget(s)}>등반할 반 고르기</button>
+                  : <div className="row"><button className="btn g" disabled={wait} onClick={() => setTarget(s)}>4주 전에 등반</button>
+                    <button className="btn g" disabled={wait} onClick={() => confirm(s.name + ' 학생을 새가족 명단에서 뺄까요?\n시트에는 「이동」으로 남고 지난 출석은 지워지지 않습니다.') && act(s.id, 'deleteNewcomer', {}, '명단에서 뺐습니다')}>명단에서 빼기</button></div>}
+                {s.mentor && <button className="btn g" style={{ marginTop: 8 }} disabled={wait} onClick={() => setGiving(s)}>담당 바꾸기 ({s.mentor})</button>}
+              </section>
+            );
+          })}
+          </React.Fragment>)}
+          <h2 style={{ marginTop: 28 }}>등반한 학생 (올해 {grads.filter((g) => g.graduated.slice(0, 4) === year).length}명)</h2>
+          {grads.length === 0 && <p className="sub">아직 없습니다</p>}
+          {grads.map((g) => (
+            <section className="card" key={g.id} aria-label={g.name}>
+              <div className="row sb"><button className="nm" onClick={() => open(g.id)}>{g.name}</button><span className="sub">{clsName(g.cls)}{g.graduated ? ' · ' + C.monthDay(g.graduated) : ''}</span></div>
+              <div className="row" style={{ marginTop: 8 }}><button className="btn g" disabled={busy === g.id} onClick={() => setTarget(g)}>반 바꾸기</button>
+                <button className="btn g" disabled={busy === g.id} onClick={() => confirm(g.name + ' 학생의 등반을 취소하고 새가족으로 되돌릴까요?') && act(g.id, 'setGraduationClass', { targetTeacher: '' }, '새가족으로 되돌렸습니다')}>등반 취소</button></div>
+            </section>
+          ))}
+          <Foot me={me} />
+          {adding && <StudentForm title="새가족 등록" joined={day.date} staff={d.staff} mentor={isStaff ? me.teacher : ''} toast={toast} onClose={() => setAdding(false)} save={(fields, x) => write('addNewcomer', { fields, ...x })} done={() => { setAdding(false); toast('새가족을 등록했습니다'); load.reload(); }} />}
+          {giving && (
+            <Sheet title={giving.name + ' 새가족 교사'} onClose={() => setGiving(null)}>
+              <div className="cls">{d.staff.filter((t) => t !== giving.mentor).sort((a, b) => (b === me.teacher) - (a === me.teacher)).map((t) => <button key={t} disabled={!!busy} onClick={() => give(t)}>{t}<small>{t === me.teacher ? '내가 맡기 · ' : ''}{d.students.filter((s) => s.mentor === t).length}명</small></button>)}</div>
+              {giving.mentor && <button className="btn w" style={{ marginTop: 14 }} disabled={!!busy} onClick={() => give('')}>담당 비우기</button>}
+            </Sheet>
+          )}
+          {target && (
+            <Sheet title={target.name + (target.graduated !== undefined ? ' 옮길 반' : ' 등반할 반')} onClose={() => setTarget(null)}>
+              {target.grade && <p className="sub" style={{ marginBottom: 10 }}>{target.name} 학생은 {target.grade}입니다. 같은 학년이 있는 반이 노란색입니다.</p>}
+              <div className="cls">{d.classes.filter((c) => c.name !== target.cls).sort((a, b) => b.grades.includes(target.grade) - a.grades.includes(target.grade)).map((c) => <button key={c.name} disabled={!!busy} className={c.grades.includes(target.grade) ? 'hit' : ''} onClick={() => choose(c.name)}>{c.name} 반<small>{c.count}명{c.grades.length ? ' · ' + c.grades.join(' ') : ''}</small></button>)}</div>
+            </Sheet>
+          )}
+        </div></div>
+      );
+    }
+
+    // ──────────────── 현황 ──────────────── fixed: 선생님이 보는 자기 반. 없으면 목사님·관리자의 전체.
+    function Dash({ me, day, open, fixed }) {
+      const load = useLoad(fixed ? [['getRoster', { tag: day.tag }], ['getAttendance', { from: day.from, tag: day.tag }]] : [['getAllRosters', { tag: day.tag }], ['getAllAttendance', { from: day.from, tag: day.tag }]]);
+      const q = useQueue();
+      const [pickCls, setCls] = useState('');
+      const [pick, setPick] = useState('결석');
+      const [seg, setSeg] = useState('grid');
+      const [period, setPeriod] = useState('12');
+      const [low, setLow] = useState(false);
+      const [more, setMore] = useState(false);
+      const few = window.innerWidth < 700 ? 4 : 6;
+      const date = day.date, cls = fixed ? me.teacher : pickCls;
+      const wait = q.size() + '.' + q.conflicts().length;
+      const v = useMemo(() => {
+        if (!load.data) return null;
+        const [r, a] = load.data;
+        const clsOf = {}; r.students.forEach((s) => { clsOf[s.id] = s.cls; });
+        const rows = q.merge(unpack(a.rows), a._at, (id) => clsOf[id] || '').filter((x) => x.status);
+        const all = U.buildWeekRoster({ students: r.students, former: r.former, rows, date });
+        return { rows, all: fixed ? all.filter((s) => s.cls === me.teacher) : all };
+      }, [load.data, date, wait, fixed]);
+      if (!v) return <div className="view"><Wait load={load} /></div>;
+      const { rows, all } = v;
+      const list = cls ? all.filter((s) => s.cls === cls) : all;
+      const sum = U.summarize(list), classes = U.groupSummary(all, 'cls'), streaks = U.buildStreaks({ list, rows, date });
+      const missing = classes.filter((c) => c['미입력'] > 0);
+      const long = {}; streaks.forEach((s) => { long[s.id] = s.weeks; });
+      const names = list.filter((s) => s.status === pick && !(pick === '결석' && long[s.id]));
+      const rest = Math.max(0, names.length - few) + (pick === '결석' ? Math.max(0, streaks.length - few) : 0);
+      const choose = (c) => { setCls(c); const el = document.querySelector('.view'); if (el) el.scrollTop = 0; };
+      const Name = ({ s, em, note }) => <li><button onClick={() => open(s.id)}><b>{s.name}</b><span>{[!cls && clsName(s.cls), s.grade !== '학년 없음' && s.grade, note].filter(Boolean).join(' · ')}</span>{em && <em>{em}</em>}</button></li>;
+      const segs = [['grid', '12주 출석표'], ['trend', '주별 추이'], ['class', cls ? '출석률' : '반별·학년별']];
+      return (
+        <div className="view"><div className="dash">
+          <div className="top">
+            <h1>{cls ? clsName(cls) : '전체 출석'}</h1>
+            <WeekBar day={day} />
+            {!fixed && <select className="in" value={cls} onChange={(e) => setCls(e.target.value)} aria-label="반 고르기"><option value="">전체 반</option>{classes.map((c) => <option key={c.name} value={c.name}>{clsName(c.name)}</option>)}</select>}
+          </div>
+          <div className="kv">
+            <div className="big"><b>{sum.present}명 출석</b>전체 {sum.enrolled}명 중 {sum.pct}%<br />본교회 {sum.present - sum['타교회']}명, 타교회 {sum['타교회']}명</div>
+            <ul>{U.COLUMNS.map((k) => <li key={k}><button className={pick === k ? 'on' : ''} aria-pressed={pick === k} onClick={() => { setPick(k); setMore(false); }}>{k}<b>{sum[k]}</b></button></li>)}</ul>
+          </div>
+          {!fixed && !cls && missing.length > 0 && <div className="warn"><b>입력이 덜 된 반 {missing.length}곳</b><div>{missing.map((c) => <button key={c.name} onClick={() => { choose(c.name); setPick('미입력'); }}>{clsName(c.name)} {c['미입력']}명</button>)}</div></div>}
+          <NoId names={load.data[0].noId} me={me} />
+          <section className="nl" aria-live="polite">
+            <h2>{pick} {sum[pick]}명</h2>
+            {pick === '결석' && streaks.length > 0 && <><h3 className="red">2주 이상 계속 결석 {streaks.length}명</h3><ul>{streaks.slice(0, more ? streaks.length : few).map((s) => <Name key={s.id} s={s} em={s.weeks + '주째'} note={[s.memo, s.status === '미입력' && '이번 주 미입력'].filter(Boolean).join(' · ')} />)}</ul>{names.length > 0 && <h3>이번 주만 결석 {names.length}명</h3>}</>}
+            <ul>{names.slice(0, more ? names.length : few).map((s) => <Name key={s.id} s={s} note={s.memo} />)}</ul>
+            {!more && rest > 0 && <button className="btn w" style={{ marginTop: 8 }} onClick={() => setMore(true)}>나머지 {rest}명 더 보기</button>}
+            {sum[pick] === 0 && !(pick === '결석' && streaks.length) && <p className="sub">없습니다</p>}
+          </section>
+          <div className="seg" role="group" aria-label="자세히 보기">{segs.map(([k, l]) => <button key={k} className={seg === k ? 'on' : ''} aria-pressed={seg === k} onClick={() => setSeg(k)}>{l}</button>)}</div>
+          {seg === 'grid' && <div className="pane"><Grid list={list} rows={rows} date={date} open={open} choose={fixed || cls ? null : choose} /></div>}
+          {seg === 'trend' && <Trend rows={rows} date={date} cls={cls} period={period} setPeriod={setPeriod} go={day.go} sunday={day.sunday} />}
+          {seg === 'class' && (cls
+            ? <div className="pane"><Rates list={U.buildRates({ list, rows, year: date.slice(0, 4) })} year={date.slice(0, 4)} low={low} setLow={setLow} open={open} /></div>
+            : <div className="two"><section><h2>반별 출석</h2>{window.innerWidth < 700 ? <ul className="ls">{classes.map((c) => <li key={c.name}><button onClick={() => choose(c.name)}><b>{clsName(c.name)}</b><b>{c.present}/{c.enrolled}</b><span style={{ flexBasis: '100%' }}>{U.COLUMNS.filter((k) => c[k]).map((k) => k + ' ' + c[k]).join(', ')}</span></button></li>)}</ul> : <div className="tw"><table className="tb"><thead><tr><th>반</th><th>출석</th>{U.COLUMNS.map((k) => <th key={k}>{k}</th>)}</tr></thead>
+                <tbody>{classes.map((c) => <tr key={c.name}><td><button onClick={() => choose(c.name)}>{c.name}</button></td><td><b>{c.present}/{c.enrolled}</b></td>{U.COLUMNS.map((k) => <td key={k}>{c[k] || '-'}</td>)}</tr>)}</tbody></table></div>}</section>
+              <section><h2>학년별 출석률</h2><ul className="rt">{U.groupSummary(list, 'grade').map((g) => <li key={g.name}><b>{g.name}</b><i><u style={{ width: g.pct + '%' }} /></i><span>{g.present}/{g.enrolled} · {g.pct}%</span></li>)}</ul></section></div>)}
+          <Foot me={me} />
+        </div></div>
+      );
+    }
+
+    const CELL = { '2부': '2', '3부': '3', '4부': '4', '타교회': '타', '결석': '결', '미입력': '-' };
+    function Grid({ list, rows, date, open, choose }) {
+      const g = useMemo(() => U.buildGrid({ list, rows, date }), [list, rows, date]);
+      const groups = U.groupSummary(list, 'cls');
+      const phone = window.innerWidth < 1000;
+      const cols = phone || groups.length < 2 ? [groups] : [groups.filter((_, i) => i % 2 === 0), groups.filter((_, i) => i % 2)];
+      const table = (gs, n) => (
+        <table className="mx" key={n}>
+          <thead><tr><th></th>{g.dates.map((d, i) => <th key={d}>{(11 - i) % (phone ? 4 : cols.length > 1 ? 2 : 1) === 0 && <span>{U.dateLabel(d)}</span>}</th>)}</tr></thead>
+          <tbody>{gs.map((c) => [
+            choose && <tr className="hr" key={c.name}><td colSpan={13}><button onClick={() => choose(c.name)}>{clsName(c.name)} {c.present}/{c.enrolled}명 출석</button></td></tr>,
+            ...g.lines.filter((s) => s.cls === c.name).map((s) => <tr key={s.id}><td><button onClick={() => open(s.id)}>{s.name}</button></td>{s.cells.map((x, i) => <td key={i}>{x && <i data-s={x} className={kindOf(x)} title={g.dates[i] + ' ' + x}>{CELL[x]}</i>}</td>)}</tr>),
+          ])}</tbody>
+        </table>
+      );
+      return (
+        <section>
+          <div className="lg"><span><i className="P" />본교회(숫자는 몇 부)</span><span><i className="E" />타교회</span><span><i className="A" />결석</span><span><i className="N" />미입력</span></div>
+          <div className={cols.length > 1 ? 'two' : ''}>{cols.map(table)}</div>
+        </section>
+      );
+    }
+
+    function Trend({ rows, date, cls, period, setPeriod, go, sunday }) {
+      const t = U.buildTrend({ rows, period, date, cls }), year = Number(sunday.slice(0, 4));
+      const max = Math.max(1, ...t.map((x) => x.total)), many = t.length > 16;
+      const phone = window.innerWidth < 700, step = Math.ceil(t.length / (phone ? 4 : 12)), at = Math.max(0, t.findIndex((x) => x.date === date));
+      const avg = (k) => (t.length ? (t.reduce((a, x) => a + x[k], 0) / t.length).toFixed(1) : '-') + '명';
+      return (
+        <div className="two">
+          <section>
+            <div className="row sb"><h2>주별 출석 인원</h2><select className="in" style={{ width: 'auto' }} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="기간"><option value="12">최근 12주</option><option value={year}>{year}년</option><option value={year - 1}>{year - 1}년</option></select></div>
+            {t.length === 0 ? <p className="msg">이 기간의 기록이 없습니다</p> : <div className="bars">{t.map((x, i) => <button key={x.date} className={x.date === date ? 'on' : ''} onClick={() => go(x.date)} aria-label={C.monthDay(x.date) + ' ' + x.total + '명 출석'}>{!many && (!phone || t.length < 7 || (i - at) % 2 === 0) && <em>{x.total}</em>}<i style={{ height: x.total / max * 165 + 'px' }} /><small>{(t.length - 1 - i) % step === 0 ? x.label : ''}</small></button>)}</div>}
+            <p className="sub">막대를 누르면 그 주일로 갑니다.</p>
+          </section>
+          <section><h2>예배별 한 주 평균</h2><table className="tb"><tbody>{U.PRESENT.map((k) => <tr key={k}><td>{k}</td><td>{avg(k)}</td></tr>)}<tr><td><b>전체 출석</b></td><td><b>{avg('total')}</b></td></tr></tbody></table><p className="sub" style={{ marginTop: 6 }}>{t.length}주 기록의 평균입니다.</p></section>
+        </div>
+      );
+    }
+
+    function Rates({ list, year, low, setLow, open }) {
+      const view = list.slice().sort((a, b) => (low ? a.pct - b.pct : 0) || byName(a, b));
+      return (
+        <section>
+          <div className="row sb"><h2>{year}년 학생별 출석률</h2><button className="btn" aria-pressed={low} onClick={() => setLow(!low)}>{low ? '이름순으로 보기' : '낮은 순서로 보기'}</button></div>
+          <ul className="rt" style={{ marginTop: 8 }}>{view.map((s) => <li key={s.id} className={s.total && s.pct < 50 ? 'lo' : ''}><button style={{ minHeight: 44, fontWeight: 700, textAlign: 'left' }} onClick={() => open(s.id)}>{s.name}</button><i><u style={{ width: s.pct + '%' }} /></i><span>{s.total ? s.present + '/' + s.total + '주 · ' + s.pct + '%' : '기록 없음'}</span></li>)}</ul>
+        </section>
+      );
+    }
+
+    // ──────────────── 로그인 ────────────────
+    function inApp() {
+      const ua = navigator.userAgent || '';
+      if (/KAKAOTALK/i.test(ua)) return 'kakao';
+      return /(FBAN|FBAV|FB_IAB|Instagram|Line\/|NAVER|DaumApps|everytimeApp|; wv\))/i.test(ua) ? 'other' : null;
+    }
+    function InAppNote({ kind }) {
+      const [done, setDone] = useState(false);
+      const copy = () => { const ok = () => setDone(true); try { navigator.clipboard.writeText(location.href).then(ok, () => prompt('아래 주소를 길게 눌러 복사하세요', location.href)); } catch (e) { prompt('아래 주소를 길게 눌러 복사하세요', location.href); } };
+      return (
+        <div className="note" role="alert">이 화면에서는 구글 로그인이 막혀 있습니다. {kind === 'kakao' ? '아래 단추로 인터넷 앱에서 여세요.' : '오른쪽 위 메뉴에서 「다른 브라우저로 열기」를 누르세요.'}
+          <div className="row">{kind === 'kakao' && <button className="btn" onClick={() => { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); }}>인터넷 앱으로 열기</button>}<button className="btn" onClick={copy}>{done ? '복사했습니다' : '주소 복사'}</button></div>
+        </div>
+      );
+    }
+    function Login({ busy, notice, onCredential }) {
+      const box = useRef(null);
+      const [slow, setSlow] = useState(false);
+      const cb = useRef(onCredential); cb.current = onCredential;
+      useEffect(() => {
+        if (busy) return;
+        let off = false, n = 0;
+        const start = () => {
+          if (off) return;
+          if (!(window.google && google.accounts && google.accounts.id)) { if (++n === 80) setSlow(true); setTimeout(start, 100); return; }
+          setSlow(false);
+          google.accounts.id.initialize({ client_id: window.APP_CONFIG.OAUTH_CLIENT_ID, auto_select: false, callback: (r) => { if (r && r.credential) cb.current(r.credential); } });
+          if (box.current) google.accounts.id.renderButton(box.current, { theme: 'outline', size: 'large', text: 'signin_with', width: Math.max(200, Math.min(400, Math.round(box.current.offsetWidth || 320))) });
+        };
+        start();
+        return () => { off = true; };
+      }, [busy]);
+      const kind = inApp();
+      return (
+        <div className="app"><div className="login">
+          <div className="t"><h1>청소년부 출석부</h1><p>등록된 선생님의 구글 계정으로 들어갑니다.</p>
+            {notice && <div className="note" role="alert">{notice}</div>}{kind && <InAppNote kind={kind} />}
+            {slow && <div className="note" role="alert">구글 로그인 단추를 불러오지 못했습니다. 인터넷 연결을 확인하고 화면을 새로 여세요.</div>}</div>
+          <div className="pn">
+            {busy ? <div className="btn w xl" role="status">로그인하는 중입니다</div>
+              : <div className="gs"><div className="btn" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" /><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" /></svg>구글로 로그인</div><div className="real" ref={box} /></div>}
+            <p>한 번 로그인하면 이 기기에서 90일 동안 이어집니다.</p>
+          </div>
+        </div></div>
+      );
+    }
+
+    const Leave = React.createContext(() => {});
+    function Foot({ me }) {
+      const leave = React.useContext(Leave);
+      return <div className="foot"><span>{me.teacher} 선생님</span><button className="btn" onClick={leave}>로그아웃</button></div>;
+    }
+
+    // ──────────────── 앱 ────────────────
+    function App() {
+      const [token, setToken] = useState(session.now);
+      const [me, setMe] = useState(null);
+      const [err, setErr] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [notice, setNotice] = useState('');
+      const [n, setN] = useState(0);
+
+      useEffect(() => {
+        const f = () => { setToken(null); setMe(null); setNotice('로그인 기간이 끝났습니다. 다시 로그인해 주세요.' + (queue.size() ? ' 저장 안 된 출석은 남아 있습니다.' : '')); };
+        window.addEventListener('app:expired', f);
+        return () => window.removeEventListener('app:expired', f);
+      }, []);
+
+      const enter = async (credential) => {
+        setBusy(true); setNotice('');
+        let t = credential;
+        // 출입증을 못 받으면 구글 토큰으로 한 시간만 쓴다.
+        try { const r = await post('startSession', {}, credential); if (r.ok && r.session) t = r.session; } catch (e) { /* 아래 whoami 에서 다시 알린다 */ }
+        session.set(t); setErr(null); setToken(t); setBusy(false);
+      };
+
+      useEffect(() => {
+        if (!token) return;
+        let off = false;
+        setErr(null);
+        post('whoami', {}).then((r) => {
+          if (off) return;
+          if (r.ok) {
+            claimQueue(r.email);
+            setMe({ email: r.email, teacher: r.teacher, classCount: r.classCount || 0, all: r.permissions.includes('read_all'), staff: r.permissions.includes('write_newcomer') });
+          } else if (session.now) setErr(r); // 출입증이 끝난 경우는 app:expired 가 처리한다
+        }).catch(() => { if (!off) setErr({ code: 'network' }); });
+        return () => { off = true; };
+      }, [token, n]);
+
+      const leave = useCallback(() => {
+        if (queue.size() && !confirm('아직 저장되지 않은 출석이 ' + queue.size() + '명 있습니다. 로그아웃하면 사라집니다. 로그아웃할까요?')) return;
+        const t = session.now;
+        queue.clear(); owner = null; session.clear(); forget();
+        if (t && t.indexOf('S1.') === 0) { ended.set(ended.get().concat(t)); endSessions(1); }
+        setToken(null); setMe(null); setErr(null); setNotice('');
+        if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
+      }, []);
+
+      if (!token || busy) return <Login busy={busy} notice={notice} onCredential={enter} />;
+      if (err) {
+        const stranger = err.code === 'unauthorized';
+        return <div className="app"><div className="msg" role="alert"><h1 style={{ marginBottom: 12 }}>{stranger ? '등록되지 않은 계정입니다' : '서버에 연결하지 못했습니다'}</h1><p>{stranger ? err.email + ' 계정이 교사 명단에 없습니다. 관리자에게 등록을 부탁해 주세요.' : say(err)}</p>
+          {!stranger && <p><button className="btn k xl" onClick={() => setN(n + 1)}>다시 하기</button></p>}<button className="btn" onClick={leave}>다른 계정으로 로그인</button></div></div>;
+      }
+      if (!me) return <div className="app"><div className="msg" role="status">로그인을 확인하는 중입니다</div></div>;
+      return <Leave.Provider value={leave}><Shell me={me} /></Leave.Provider>;
+    }
+
+    function Shell({ me }) {
+      const own = me.classCount > 0 || (!me.all && !me.staff);
+      const tabs = [
+        own && ['att', '출석', Attend],
+        me.all && ['all', '전체', Dash],
+        !own && me.all && ['att', '출석', Attend],
+        (own || me.all) && ['list', '명단', Roster],
+        own && !me.all && ['mine', '현황', Dash],
+        me.staff && ['new', '새가족', Newcomers],
+      ].filter(Boolean);
+      // 맡은 학생이 없는 목사님, 그리고 PC로 들어온 관리자는 전체 현황부터
+      const [tab, setTab] = useState(me.all && (!own || window.innerWidth >= 1000) ? 'all' : tabs[0][0]);
+      const [detail, setDetail] = useState(null);
+      const [asking, setAsking] = useState(false);
+      const [attCls, setAttCls] = useState(''); // 전체를 보는 사람이 출석을 넣으려고 고른 반
+      const [msg, setMsg] = useState(null);
+      const [epoch, setEpoch] = useState(0);
+      const timer = useRef(0);
+      const toast = useCallback((m) => { setMsg(m); clearTimeout(timer.current); timer.current = setTimeout(() => setMsg(null), 3500); }, []);
+      const q = useQueue();
+
+      // 날짜: 고르지 않았으면 늘 이번 주일을 따라간다. 일부러 고른 지난 주일(pinned)은 그대로 둔다.
+      const [sunday, setSunday] = useState(() => C.recentSunday(clock.now()));
+      const [pinned, setPinned] = useState(null);
+      const live = useRef(); live.current = { sunday, pinned };
+      const sync = useCallback(() => {
+        const s = C.recentSunday(clock.now());
+        if (s === live.current.sunday) return true;
+        live.current.sunday = s; setSunday(s);
+        if (live.current.pinned) return true;
+        toast('새 주일이 되어 ' + C.monthDay(s) + ' 출석부로 바꿨습니다');
+        return false;
+      }, []);
+      useEffect(() => {
+        let left = 0;
+        const f = () => {
+          if (document.visibilityState === 'hidden') { left = Date.now(); queue.hurry(true); return; }
+          sync(); queue.wake();
+          if (left && Date.now() - left > 600000) { left = 0; forget(); setEpoch((e) => e + 1); } // 오래 비웠으면 새로 읽는다
+        };
+        const net = () => queue.wake();
+        const bye = () => queue.hurry(true);
+        const re = () => setEpoch((e) => e + 1);
+        const t = setInterval(sync, 30000);
+        document.addEventListener('visibilitychange', f); window.addEventListener('focus', f); window.addEventListener('pageshow', f); window.addEventListener('pagehide', bye); window.addEventListener('online', net); window.addEventListener('app:changed', re);
+        return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); window.removeEventListener('focus', f); window.removeEventListener('pageshow', f); window.removeEventListener('pagehide', bye); window.removeEventListener('online', net); window.removeEventListener('app:changed', re); };
+      }, []);
+      const date = pinned || sunday;
+      const day = {
+        date, sunday, check: sync, tag: sunday + '.' + epoch,
+        from: String(Math.min(Number(sunday.slice(0, 4)), Number(date.slice(0, 4))) - 1) + '-01-01', // 연초에도 지난해가 이어지게
+        go: (d) => setPinned(d >= live.current.sunday ? null : d),
+      };
+
+      // 띠는 한 번에 하나: 방금 못 보낸 것 → 물어볼 것 → 2주 넘게 묵은 것. 묵은 것은 따로 저장하거나 버린다.
+      const failed = q.failed(), fresh = failed.filter((e) => e.code !== 'old');
+      const bad = fresh.length || q.conflicts().length ? fresh : failed;
+      const badCodes = Array.from(new Set(bad.map((e) => e.code)));
+      const days = Array.from(new Set(bad.map((e) => C.monthDay(e.date)))).join(', ');
+      const asks = q.conflicts(), ask = asks[0]; // 하나씩 묻는다
+      useEffect(() => { if (!ask) setAsking(false); }, [!ask]);
+      // 버린 것이 서버에는 저장돼 있을 수 있다(답만 끊긴 경우). 다시 읽어 시트의 값을 보인다.
+      const discard = () => { if (!confirm(days + '에 저장 안 된 ' + bad.length + '명의 입력을 버릴까요?')) return; q.dropFailed(badCodes); forget(); setEpoch((e) => e + 1); };
+      const why = bad.find((e) => e.code !== 'network'); // 인터넷 말고 다른 까닭이면 함께 알린다
+      const View = (tabs.find((t) => t[0] === tab) || tabs[0])[2];
+      return (
+        <div className="app">
+          <nav className="nav">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => { queue.hurry(); setTab(k); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[k] || ICON.mine} /></svg>{l}</button>)}</nav>
+          {bad.length > 0 && <div className="fail" role="alert"><span>저장 안 된 학생 {bad.length}명 ({days}){why && <><br />{say({ code: why.code })}</>}</span><div><button className="y" onClick={() => q.retry(badCodes)}>다시 저장</button><button onClick={discard}>버리기</button></div></div>}
+          {!bad.length && ask && <div className="fail" role="alert"><span>확인할 출석 {asks.length}명</span><div><button className="y" onClick={() => setAsking(true)}>보기</button></div></div>}
+          <View key={tab} me={me} day={day} toast={toast} open={setDetail} fixed={tab === 'mine'} cls={attCls} setCls={setAttCls} />
+          {asking && ask && (
+            <Sheet title="출석 확인" onClose={() => setAsking(false)} foot={<><button className="btn" onClick={() => q.answer(ask.date, ask.id, false)}>그대로 두기</button><button className="btn k" onClick={() => q.answer(ask.date, ask.id, true)}>{ask.status ? '바꾸기' : '지우기'}</button></>}>
+              <h2>{ask.sheet.name} 학생, {C.monthDay(ask.date)}</h2><p style={{ margin: '8px 0', fontSize: '1.25rem' }}>{C.askText(ask, ask.sheet)}</p>
+              <p className="sub">선생님이 누른 뒤에 다른 곳에서 고친 기록이 있습니다.</p>
+            </Sheet>
+          )}
+          {detail && <Detail key={detail} id={detail} me={me} toast={toast} onClose={() => setDetail(null)} />}
+          {msg && <div className={'toast' + (tab === 'att' || tab === 'new' ? ' top' : '')} role="status">{msg}</div>}
+        </div>
+      );
+    }
+
+    // 화면 너비에 비해 글자가 크면 .big, 높이에 비해 크면 .low (폰의 글자 크기·확대 설정)
+    const fitText = () => { const r = document.documentElement; const f = parseFloat(getComputedStyle(r).fontSize); r.classList.toggle('big', window.innerWidth / f < 18.5); r.classList.toggle('low', window.innerHeight / f < 37 && window.innerWidth < 700); r.classList.toggle('mid', window.innerHeight / f < 46 && window.innerWidth < 700); };
+    fitText(); window.addEventListener('resize', fitText);
+
+    // 메뉴 그림: 출석=체크, 명단=사람, 현황=막대, 새가족=사람 더하기
+    const ICON = { att: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.300l2.800 2.800L16 9.500', list: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6zM16 4.600a3.300 3.300 0 0 1 0 6M18 14.600c2.200.8 3.500 2.700 3.500 5.400', mine: 'M4 20v-7h4v7zM10 20V4h4v16zM16 20V9h4v11z', new: 'M10 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.600 3-6 7-6s7 2.400 7 6zM19 7v6M16 10h6' };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
