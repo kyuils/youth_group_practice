@@ -145,8 +145,8 @@
     .low .wk>button,.low .wk label,.low .kn button,.low .mm input,.low .mm button,.low .fail button,.low .old button{min-height:44px}
     .low .pn{padding:4px 10px 8px;border-radius:14px 14px 0 0} .low .ps{line-height:1.15;font-size:1rem;flex-wrap:nowrap} .low .kn{min-height:44px;padding-bottom:4px} .low .mm{padding-bottom:6px}
     .own{margin:-4px 0 16px} .own p{margin:0 0 6px} .own div{display:flex;gap:8px} .own .btn{flex:1;min-height:48px}
-    .seg.top{margin:0 0 10px} .mid .hd .seg.top{margin-bottom:6px} .mid .hd .seg.top~.seg.top~h1{display:none} .low .hd .seg.top{margin:0 0 3px;padding:2px;flex-wrap:nowrap} .low .hd .seg.top button{min-height:44px;padding:2px 4px;font-size:1rem;line-height:1.1}
-    .big.low .hd .seg.top button{font-size:max(16px,.8125rem)}
+    .seg.segpair{margin:0 0 10px} .mid .hd .seg.segpair{margin-bottom:6px} .mid .hd .seg.segpair~.seg.segpair~h1{display:none} .low .hd .seg.segpair{margin:0 0 3px;padding:2px;flex-wrap:nowrap} .low .hd .seg.segpair button{min-height:44px;padding:2px 4px;font-size:1rem;line-height:1.1}
+    .big.low .hd .seg.segpair button{font-size:max(16px,.8125rem)}
     .low .kp{gap:6px} .low .kp button{min-height:48px;font-size:1.25rem} .big.low .kp .on:before{content:none} .low .nav{padding-top:0;padding-bottom:env(safe-area-inset-bottom)} .low .nav button{min-height:46px} .low .nav svg{display:none}
     .low .fail{padding:4px 10px;gap:2px 8px;font-size:1rem;line-height:1.2} .low .old{margin-top:2px;padding:0 0 0 10px;gap:0 8px;font-size:1rem;line-height:1.2}
   </style>
@@ -155,7 +155,7 @@
 <div style="position:fixed;top:0;right:0;z-index:99;background:#8a5a00;color:#fff;font:700 13px/1 sans-serif;padding:5px 8px;border-radius:0 0 0 8px;pointer-events:none">연습용</div>
   <div id="root"><p style="padding:48px 16px;text-align:center">출석부를 여는 중입니다</p></div>
   <script src="./admin-stats-utils.js?v=3.4.0"></script>
-  <script src="./app-core.js?v=3.4.1"></script>
+  <script src="./app-core.js?v=3.4.6"></script>
   <script type="text/babel" data-presets="env,react" data-type="module">
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
     const C = window.AppCore, U = window.AdminStatsUtils;
@@ -519,7 +519,7 @@
       const [edit, setEdit] = useState(false);
       if (!load.data) return <Sheet title="신상기록" onClose={onClose}><Wait load={load} /></Sheet>;
       const { student: s, cls, rows } = load.data[0];
-      if (edit) return <StudentForm title={s['이름'] + ' 정보 고치기'} start={s} toast={toast} onClose={() => setEdit(false)} save={(fields) => write('updateStudent', { studentId: id, fields, was: Object.fromEntries(Object.keys(fields).map((k) => [k, s[k] || ''])) })}
+      if (edit) return <StudentForm title={s['이름'] + ' 정보 고치기'} start={s} toast={toast} onClose={() => { setEdit(false); load.reload(true); }} save={(fields, x, base) => write('updateStudent', { studentId: id, fields, was: Object.fromEntries(Object.keys(fields).map((k) => [k, base[k] || ''])) })}
         done={() => { setEdit(false); toast('고쳤습니다'); load.reload(true); window.dispatchEvent(new CustomEvent('app:changed')); }} />;
       const info = [['학년', s['학년']], ['성별', s['성별']], ['학교', s['학교']], ['생년월일', s['생년월일']], ...PARENTS.filter((k) => !C.parsePhones(s[k + ' 연락처']).length).map((k) => [k, s[k]]), ['주소', s['주소']], ['신급', s['신급']], ['비고', s['비고']], ['초등학교', s['초등학교']], ['새가족 등록', s['새가족 등록일']], ['새가족 교사', s['새가족 교사']], ['등반일', s['등반일']]];
       const always = ['학년', '학교', '생년월일', '주소', '신급', '비고'];
@@ -539,30 +539,49 @@
     const FIELDS = [['이름'], ['학년', U.GRADES], ['성별', ['남', '여']], ['연락처', 'tel', '010-0000-0000'], ['생년월일', 'text', '예: 2012-03-05'], ['학교'], ['아버지', 'text', '성함'], ['아버지 연락처', 'tel', '010-0000-0000'], ['어머니', 'text', '성함'], ['어머니 연락처', 'tel', '010-0000-0000'], ['보호자', 'text', '할머니 등 다른 보호자'], ['보호자 연락처', 'text', '010-0000-0000'], ['주소'], ['신급'], ['초등학교'], ['비고']];
     function StudentForm({ title, start, joined, staff, mentor, toast, onClose, save, done }) {
       const [f, setF] = useState(() => { const o = {}; FIELDS.forEach(([k]) => { o[k] = start ? start[k] || '' : ''; }); return o; });
+      const [base, setBase] = useState(start || null); // 고치기 전 값. 그 사이 시트가 바뀌었으면 시트의 값으로 바꾼다
+      const [clash, setClash] = useState(null);         // 그 사이 바뀐 칸 → 시트의 값
+      const unsure = useRef(new Set());                 // 한 번이라도 보낸 칸. 답을 못 받았어도 시트에는 적혔을 수 있으니, 원래 값으로 되돌려도 창을 닫을 때까지 함께 보낸다
+      const open = clash ? Object.keys(clash).filter((k) => f[k] !== clash[k]) : [];
+      useEffect(() => { const e = clash && document.querySelector('.clash'); if (e) e.scrollIntoView({ block: 'center' }); }, [clash]);
+      // 시트의 값으로 되돌린다. 보호자 칸에서 옮겨 온 번호가 갈 곳을 잃으면 보호자 칸에 다시 붙인다.
+      const back = (k) => {
+        const n = { ...f, [k]: clash[k] };
+        if (k === '아버지 연락처' || k === '어머니 연락처') {
+          const nums = (v) => C.parsePhones(v).map((p) => p.num), from = C.parsePhones(start && start['보호자 연락처']), held = PARENTS.flatMap((w) => nums(n[w + ' 연락처']));
+          C.parsePhones(f[k]).forEach((p) => { const o = from.find((x) => x.num === p.num); if (o && !held.includes(p.num)) n['보호자 연락처'] = [n['보호자 연락처'].trim(), o.text + (o.tag ? '(' + o.tag + ')' : '')].filter(Boolean).join(' / '); });
+        }
+        setF(n);
+      };
       const [came, setCame] = useState(joined || '');
       const [who, setWho] = useState(mentor || '');
       const [busy, setBusy] = useState(false);
       const run = async (x) => {
         const out = {};
-        FIELDS.forEach(([k]) => { const v = k === '생년월일' ? C.tidyBirth(f[k]) : f[k].trim(); if (!start || v !== (start[k] || '')) out[k] = v; });
+        FIELDS.forEach(([k]) => { const v = k === '생년월일' ? C.tidyBirth(f[k]) : f[k].trim(); if (!start || v !== (base[k] || '') || unsure.current.has(k)) out[k] = v; });
         if (!f['이름'].trim()) { toast('이름을 적어 주세요'); return; }
         if (start && !Object.keys(out).length) { onClose(); return; }
         setBusy(true);
-        const r = await save(out, { ...(joined ? { joined: came, mentor: who } : {}), ...x });
+        const r = await save(out, { ...(joined ? { joined: came, mentor: who } : {}), ...x }, base);
         setBusy(false);
+        Object.keys(out).forEach((k) => unsure.current.add(k));
         if (r.ok) done();
+        else if (r.code === 'changed' && r.sheet) { setBase({ ...base, ...r.sheet }); setClash(r.sheet); toast('아직 저장하지 않았습니다. 그 사이 바뀐 칸이 있습니다'); }
         else if (r.code === 'duplicate') { if (confirm('같은 이름의 학생이 ' + (r.message ? '「' + clsName(r.message) + '」에 ' : '') + '이미 있습니다.\n다른 학생이면 확인을 누르세요.')) run({ force: true }); }
         else toast(say(r));
       };
-      const leave = () => { const dirty = FIELDS.some(([k]) => f[k] !== (start ? start[k] || '' : '')); if (!dirty || confirm('적은 내용을 저장하지 않고 닫을까요?')) onClose(); };
+      const leave = () => { const dirty = FIELDS.some(([k]) => f[k] !== (base ? base[k] || '' : '')); if (!dirty || confirm('적은 내용을 저장하지 않고 닫을까요?')) onClose(); };
       return (
-        <Sheet title={title} onClose={leave} foot={<><button className="btn" onClick={leave} disabled={busy}>취소</button><button className="btn k" onClick={() => run()} disabled={busy}>{busy ? '저장하는 중' : '저장'}</button></>}>
+        <Sheet title={title} onClose={leave} foot={<><button className="btn" onClick={leave} disabled={busy}>취소</button><button className="btn k" onClick={() => run()} disabled={busy}>{busy ? '저장하는 중' : open.length ? '적은 대로 바꾸기' : '저장'}</button></>}>
           {joined && <label className="fld"><span>처음 온 날</span><input className="in" type="date" value={came} max={C.today(clock.now())} onChange={(e) => setCame(e.target.value)} /></label>}
           {joined && <label className="fld"><span>새가족 교사</span><select className="in" value={who} onChange={(e) => setWho(e.target.value)}><option value="">나중에 정하기</option>{staff.map((t) => <option key={t}>{t}</option>)}</select></label>}
+          {clash && <p className="msg" role="alert">아직 저장하지 않았습니다. 그 사이 시트의 값이 바뀌었습니다. 빨간 글이 있는 칸을 보고 고른 뒤 다시 저장해 주세요.</p>}
           {FIELDS.map(([k, t, hint]) => (<React.Fragment key={k}>
+            {open.includes(k) && <p className="clash" style={{ margin: '0 0 4px', color: 'var(--red)' }}>지금 시트에는 「{clash[k] || '빈칸'}」 <button type="button" className="btn" onClick={() => back(k)}>시트 값으로</button></p>}
             <label className="fld"><span>{k}{k === '이름' ? ' (꼭 적어 주세요)' : ''}</span>
               {Array.isArray(t) ? <select className="in" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">고르기</option>{(t.includes(f[k]) || !f[k] ? t : t.concat(f[k])).map((o) => <option key={o}>{o}</option>)}</select>
-                : <input className="in" type={t || 'text'} value={f[k]} placeholder={hint || ''} maxLength={500} autoComplete="off" onChange={(e) => setF({ ...f, [k]: e.target.value })} />}
+                : k === '비고' || k === '보호자 연락처' || /\n/.test(f[k]) ? <textarea className="in" rows={2} style={{ minHeight: 84 }} value={f[k]} placeholder={hint || ''} autoComplete="off" onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+                : <input className="in" type={t || 'text'} value={f[k]} placeholder={hint || ''} autoComplete="off" onChange={(e) => setF({ ...f, [k]: e.target.value })} />}
             </label>
             {k === '보호자 연락처' && C.parsePhones(f[k]).map((p, i) => (
               <div className="own" key={p.num + i}><p>{p.text}{p.tag ? '(' + p.tag + ')' : ''} 누구 번호인지 아시면 눌러 주세요</p>
@@ -589,8 +608,8 @@
       const isStaff = d.staff.includes(me.teacher), my = d.students.filter((s) => s.mentor === me.teacher), alone = d.students.filter((s) => !s.mentor);
       const onlyMine = isStaff && (scope || first) === 'mine';
       const seen = onlyMine ? my : d.students;
-      const pickScope = isStaff && <div className="seg top"><button className={onlyMine ? 'on' : ''} aria-pressed={onlyMine} onClick={() => setScope('mine')}>내 새가족 {my.length}명</button><button className={onlyMine ? '' : 'on'} aria-pressed={!onlyMine} onClick={() => setScope('all')}>전체 {d.students.length}명{alone.length > 0 && onlyMine ? ' (담당 없음 ' + alone.length + ')' : ''}</button></div>;
-      const seg = <div className="seg top"><button className={mode === 'study' ? 'on' : ''} aria-pressed={mode === 'study'} onClick={() => setMode('study')}>4주 공부·등반</button><button className={mode === 'att' ? 'on' : ''} aria-pressed={mode === 'att'} onClick={() => setMode('att')}>주일 출석</button></div>;
+      const pickScope = isStaff && <div className="seg segpair"><button className={onlyMine ? 'on' : ''} aria-pressed={onlyMine} onClick={() => setScope('mine')}>내 새가족 {my.length}명</button><button className={onlyMine ? '' : 'on'} aria-pressed={!onlyMine} onClick={() => setScope('all')}>전체 {d.students.length}명{alone.length > 0 && onlyMine ? ' (담당 없음 ' + alone.length + ')' : ''}</button></div>;
+      const seg = <div className="seg segpair"><button className={mode === 'study' ? 'on' : ''} aria-pressed={mode === 'study'} onClick={() => setMode('study')}>4주 공부·등반</button><button className={mode === 'att' ? 'on' : ''} aria-pressed={mode === 'att'} onClick={() => setMode('att')}>주일 출석</button></div>;
       if (mode === 'att') return <Board title={onlyMine ? '내 새가족' : '새가족'} students={onlyMine ? my : d.students.map((s) => ({ ...s, tag: s.mentor || '담당 없음' }))} noId={d.noId} rows={unpack(d.rows)} readAt={d._at} day={day} toast={toast} me={me}>{seg}{pickScope}</Board>;
 
       const act = async (id, action, payload, good) => {

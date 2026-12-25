@@ -15,24 +15,46 @@
     return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : t;
   }
 
-  // ── 전화번호 ── 「010-0000-0000(모) / 010-0000-0000(부)」 → [{ num, text, tag }]
+  // ── 전화번호 ── 「010-0000-0000(모) / 010-0000-0000(부)」 → [{ num, text, tag, start, end, side }]
+  // side: 표시가 번호의 앞(head)에 있는지 뒤(tail)에 있는지. 어느 번호의 표시인지 분명하지 않으면 tag 와 side 를 비운다.
+  const WHO = '(?:아버지|어머니|아빠|엄마|부친|모친|부|모)';
   function parsePhones(value) {
     const s = String(value || '');
     const re = /(^|[^\d])((?:\+82[\s.-]?\d{1,2}|0\d{1,2}|10)[\s.-]?\d{3,4}[\s.-]?\d{4})(?!\d)/g;
     const out = [];
-    let m, end = 0, before = false;
+    let m;
     while ((m = re.exec(s))) {
-      const start = m.index + m[1].length;
-      const head = (s.slice(end, start).match(/([가-힣]{1,6})[\s:()]*$/) || [])[1];
-      end = start + m[2].length;
-      const tail = (s.slice(end).match(/^\s*\(?\s*([가-힣]{1,6})/) || [])[1];
-      if (!out.length) before = !!head; // 꼬리말을 번호 앞에 적는 사람과 뒤에 적는 사람이 있다
+      const start = m.index + m[1].length, end = start + m[2].length;
       let num = m[2].replace(/[^\d+]/g, '');
       if (/^10\d{8}$/.test(num)) num = '0' + num; // 시트에서 앞자리 0이 빠진 번호
-      const text = num.replace(/^(01\d|02|0\d{2})(\d{3,4})(\d{4})$/, '$1-$2-$3');
-      out.push({ num, text, tag: (before ? head : tail) || '', start, end, before });
+      out.push({ num, text: num.replace(/^(01\d|02|0\d{2})(\d{3,4})(\d{4})$/, '$1-$2-$3'), tag: '', side: '', start, end });
       re.lastIndex = end;
     }
+    const isWho = (t) => new RegExp('^' + WHO + '$').test(t);
+    // 첫 번호 앞이 괄호로 끝나면 「(모)번호 (부)번호」처럼 괄호를 앞에 적는 글이다.
+    const stuck = /^[^\S\r\n]+\([^()\n]*\)$/; // 「번호 (부)번호」: 뒤 번호에 바로 붙은 괄호는 뒤 번호의 것
+    const lead = out.length && /\([^()\n]*\)[\s:-]*$/.test(s.slice(0, out[0].start));
+    out.forEach((p, k) => {
+      const prev = k ? out[k - 1].end : 0, next = k + 1 < out.length ? out[k + 1].start : s.length;
+      let a = s.slice(prev, p.start), b = s.slice(p.end, next);
+      p.cutA = /[/,\n]/.test(a) || !k; p.cutB = /[/,\n]/.test(b) || k + 1 === out.length; // 옆 번호와 나뉘어 있는가
+      if (k && stuck.test(a)) p.cutA = true;
+      else if (k && (!lead || p.cutA)) { const q = a.match(/^[^\S\r\n]*\([^()\n]*\)/); if (q) { a = a.slice(q[0].length); p.cutA = true; } } // 앞 번호에 붙은 괄호는 앞 번호의 것
+      const paren = (lead && !p.cutB) || (k + 1 < out.length && stuck.test(b)) ? '' : (b.match(/^[^\S\r\n]*\(\s*([가-힣]{1,6})/) || [])[1];
+      p.head = (a.split(/[/,\n]/).pop().match(/([가-힣]{1,6})[\s:()-]*$/) || [])[1] || '';
+      p.tail = paren || (b.split(/[/,\n]/)[0].match(/^[\s:-]*([가-힣]{1,6})/) || [])[1] || '';
+      p.paren = !!paren;
+    });
+    // 나누는 표시 없이 이어 적은 글은, 처음이나 끝에 표시가 한쪽만 있을 때에만 방향을 안다.
+    const last = out[out.length - 1], way = !last ? '' : isWho(out[0].head) && !last.tail ? 'head' : !out[0].head && isWho(last.tail) ? 'tail' : '';
+    out.forEach((p) => {
+      const h = p.head && (p.cutA || way === 'head'), t = p.tail && (p.paren || p.cutB || way === 'tail');
+      if (p.paren) p.side = 'tail';
+      else if (h && t) p.side = isWho(p.head) === isWho(p.tail) ? (isWho(p.head) ? '' : 'head') : isWho(p.head) ? 'head' : 'tail';
+      else p.side = h ? 'head' : t ? 'tail' : '';
+      p.tag = p.side ? p[p.side] : '';
+      ['head', 'tail', 'paren', 'cutA', 'cutB'].forEach((x) => delete p[x]);
+    });
     return out;
   }
 
@@ -40,11 +62,10 @@
   function takePhone(value, i) {
     const s = String(value || ''), p = parsePhones(s)[i];
     if (!p) return s.trim();
-    const who = '(?:아버지|어머니|아빠|엄마|부친|모친|부|모)';
     let a = s.slice(0, p.start), b = s.slice(p.end);
-    if (p.before) a = a.replace(new RegExp('(^|[^가-힣])' + who + '[\\s:()]*$'), '$1');
-    else b = b.replace(new RegExp('^\\s*(?:\\(\\s*' + who + '\\s*\\)|' + who + '(?![가-힣]))'), '');
-    return (a + '/' + b).split(/[/,\n]+/).map((x) => x.trim()).filter((x) => /[\d가-힣A-Za-z]/.test(x)).join(' / ');
+    if (p.side === 'head') a = a.replace(new RegExp('(^|[^가-힣])' + WHO + '[\\s:()-]*$'), '$1').replace(/\(\s*$/, '');
+    if (p.side === 'tail') b = b.replace(new RegExp('^[\\s:-]*(?:\\(\\s*' + WHO + '\\s*\\)|' + WHO + '(?![가-힣]))'), '');
+    return (a + '/' + b).split(/[/,\n]+/).map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x)).join(' / ');
   }
 
   // ── 다음 차례 ── cur 다음의 안 누른 학생, 없으면 처음부터, 다 눌렀으면 null
