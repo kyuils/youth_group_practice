@@ -92,14 +92,16 @@
     }).filter((s) => s.weeks >= (min || 2)).sort((a, b) => b.weeks - a.weeks || ko(a.name, b.name));
   }
 
-  // 학생별 12주 출석표. 칸 값: 예배 이름, '미입력', ''(등록 전)
-  function buildGrid({ list, rows, date, weeks }) {
-    const by = rowsByStudent(rows), dates = [];
-    for (let i = (weeks || 12) - 1; i >= 0; i--) dates.push(shiftDays(date, -7 * i));
+  // 학생별 12주 출석표. 칸 값: 예배 이름, '미입력', ''(등록 전, 아직 오지 않은 주일)
+  // start(출석부를 시작한 주일)보다 앞은 그리지 않는다. 첫 12주 동안은 시작한 주일부터 오른쪽으로 채워 간다.
+  function buildGrid({ list, rows, date, weeks, start }) {
+    const by = rowsByStudent(rows), dates = [], n = weeks || 12;
+    const back = shiftDays(date, -7 * (n - 1)), first = start && start > back ? start : back;
+    for (let i = 0; i < n; i++) dates.push(shiftDays(first, 7 * i));
     return {
       dates,
       lines: list.map((s) => Object.assign({}, s, {
-        cells: dates.map((d) => { const r = (by[s.id] || {})[d]; return r ? r.status : (s.joined && s.joined > d ? '' : '미입력'); }),
+        cells: dates.map((d) => { if (d > date) return ''; const r = (by[s.id] || {})[d]; return r ? r.status : (s.joined && s.joined > d ? '' : '미입력'); }),
       })),
     };
   }

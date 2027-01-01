@@ -16,6 +16,7 @@
     window.APP_CONFIG = {
       GAS_URL: 'https://script.google.com/macros/s/AKfycbyrP675h2jqvx-fjzYoa4bACF4Wxy-ILkh9INfhWlZEhWx8FvPJp7SU0HH_px2GqZNN/exec',
       OAUTH_CLIENT_ID: '90527666620-pv68hai4j0rfqa94hsubrs2pe3afgril.apps.googleusercontent.com',
+      START: '2027-01-03', // 이 출석부를 시작한 주일. 이보다 앞 주일은 열지도 세지도 않는다
     };
   </script>
   <script>
@@ -228,7 +229,7 @@
 <body>
 <div style="position:fixed;top:0;right:0;z-index:99;background:#8a5a00;color:#fff;font:700 13px/1 sans-serif;padding:5px 8px;border-radius:0 0 0 8px;pointer-events:none">연습용</div>
   <div id="root"><p style="padding:48px 16px;text-align:center">출석부를 여는 중입니다</p></div>
-  <script src="./admin-stats-utils.js?v=3.4.0"></script>
+  <script src="./admin-stats-utils.js?v=3.8.0"></script>
   <script src="./app-core.js?v=3.4.8"></script>
   <script type="text/babel" data-presets="env,react" data-type="module">
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
@@ -247,6 +248,7 @@
 
     // ──────────────── 서버 요청 ────────────────
     const API = 3; // gas/Code.gs 의 API_VERSION 과 같은 번호
+    const START = window.APP_CONFIG.START;
     const clock = C.createClock(); // 서버에 맞춘 시계
     let myCls = ''; // 지금 화면이 알고 있는 내 반
     async function post(action, payload, token) {
@@ -304,7 +306,7 @@
     const watchers = new Set();
     let owner = null; // 저장 목록의 주인(로그인한 사람)
     const ownKey = () => 'unsaved:' + owner;
-    const unsaved = () => { try { return JSON.parse(localStorage.getItem(ownKey()) || '[]'); } catch (e) { return []; } }; // 깨진 기록은 버린다
+    const unsaved = () => { try { return JSON.parse(localStorage.getItem(ownKey()) || '[]').filter((x) => x && x.date >= START); } catch (e) { return []; } }; // 깨진 기록과 시작한 주일보다 앞의 기록은 버린다
     const queue = C.createQueue({
       stamp: clock.now,
       send: (date, items) => (session.now ? post('setAttendanceBatch', { date, items }).finally(forget) : Promise.resolve({ ok: false, code: 'no_token' })), // 로그인이 풀렸으면 다시 들어온 뒤에 보낸다
@@ -367,15 +369,16 @@
     }
 
     // ──────────────── 공통 조각 ────────────────
+    const thisSunday = () => { const s = C.recentSunday(clock.now()); return s < START ? START : s; };
     function WeekBar({ day, warn }) {
       const past = day.date !== day.sunday;
       const pick = (e) => { if (e.target.value) day.go(C.sundayOf(e.target.value)); };
       return (
         <div>
           <div className="wk">
-            <button onClick={() => day.go(C.shiftDays(day.date, -7))}>지난주</button>
+            <button onClick={() => day.go(C.shiftDays(day.date, -7))} disabled={day.date <= START}>지난주</button>
             <label>{C.monthDay(day.date)} 주일
-              <input type="date" value={day.date} max={day.sunday} onChange={pick} aria-label="주일 고르기" onClick={(e) => { try { e.target.showPicker(); } catch (x) { /* 폰은 저절로 열린다 */ } }} />
+              <input type="date" value={day.date} min={START} max={day.sunday} onChange={pick} aria-label="주일 고르기" onClick={(e) => { try { e.target.showPicker(); } catch (x) { /* 폰은 저절로 열린다 */ } }} />
             </label>
             <button onClick={() => day.go(C.shiftDays(day.date, 7))} disabled={!past}>다음 주</button>
           </div>
@@ -496,7 +499,7 @@
           </ul>
           {list.length > 0 && (
             <div className="pn">
-              <div className="ps"><span>{left ? left + '명 남았습니다' : '모두 눌렀습니다'}</span>{state}</div>
+              <div className="ps"><span>{day.early ? C.monthDay(START) + ' 주일부터 누를 수 있습니다' : left ? left + '명 남았습니다' : '모두 눌렀습니다'}</span>{state}</div>
               {!cur ? (
                 <div className="fin" aria-live="polite">
                   <b>{bad ? '저장 안 된 학생이 있습니다' : busy ? '저장하는 중입니다' : '모두 저장됐습니다'}</b>
@@ -838,7 +841,7 @@
             </section>
           ))}
           <Foot me={me} />
-          {adding && <StudentForm title="새가족 등록" joined={day.date} staff={d.staff} mentor={isStaff ? me.teacher : ''} toast={toast} onClose={(lost) => { setAdding(false); if (lost) load.reload(); }} save={(fields, x) => write('addNewcomer', { fields, ...x })} done={() => { setAdding(false); toast('새가족을 등록했습니다'); load.reload(); }} />}
+          {adding && <StudentForm title="새가족 등록" joined={day.early ? C.today(clock.now()) : day.date} staff={d.staff} mentor={isStaff ? me.teacher : ''} toast={toast} onClose={(lost) => { setAdding(false); if (lost) load.reload(); }} save={(fields, x) => write('addNewcomer', { fields, ...x })} done={() => { setAdding(false); toast('새가족을 등록했습니다'); load.reload(); }} />}
           {giving && (
             <Sheet title={giving.name + ' 새가족 교사'} onClose={() => setGiving(null)}>
               <div className="cls">{d.staff.filter((t) => t !== giving.mentor).sort((a, b) => (b === me.teacher) - (a === me.teacher)).map((t) => <button key={t} disabled={!!busy} onClick={() => give(t)}>{t}<small>{t === me.teacher ? '내가 맡기 · ' : ''}{d.students.filter((s) => s.mentor === t).length}명</small></button>)}</div>
@@ -899,7 +902,8 @@
             <ul>{U.COLUMNS.map((k) => <li key={k} data-s={k}><button className={pick === k ? 'on' : ''} aria-pressed={pick === k} onClick={() => { setPick(k); setMore(false); }}>{k}<b>{sum[k]}</b></button></li>)}</ul>
           </div>
           {!fixed && !cls && <Requests list={load.data[0].requests} toast={toast} reload={load.reload} />}
-          {!fixed && !cls && missing.length > 0 && <div className="warn"><b>입력이 덜 된 반 {missing.length}곳</b><div>{missing.map((c) => <button key={c.name} onClick={() => { choose(c.name); setPick('미입력'); }}>{clsName(c.name)} {c['미입력']}명</button>)}</div></div>}
+          {day.early && <div className="note">{C.monthDay(START)} 주일부터 출석을 기록합니다.</div>}
+          {!day.early && !fixed && !cls && missing.length > 0 && <div className="warn"><b>입력이 덜 된 반 {missing.length}곳</b><div>{missing.map((c) => <button key={c.name} onClick={() => { choose(c.name); setPick('미입력'); }}>{clsName(c.name)} {c['미입력']}명</button>)}</div></div>}
           <NoId names={load.data[0].noId} me={me} />
           <section className="nl" aria-live="polite">
             <h2>{pick} {sum[pick]}명</h2>
@@ -923,13 +927,14 @@
 
     const CELL = { '2부': '2', '3부': '3', '4부': '4', '타교회': '타', '결석': '결', '미입력': '-' };
     function Grid({ list, rows, date, open, choose }) {
-      const g = useMemo(() => U.buildGrid({ list, rows, date }), [list, rows, date]);
+      const g = useMemo(() => U.buildGrid({ list, rows, date, start: START }), [list, rows, date]);
+      const fresh = g.dates[11] > date; // 시작한 지 12주가 안 됐으면 첫 주일부터 날짜를 적는다
       const groups = U.groupSummary(list, 'cls');
       const phone = window.innerWidth < 1000;
       const cols = phone || groups.length < 2 ? [groups] : [groups.filter((_, i) => i % 2 === 0), groups.filter((_, i) => i % 2)];
       const table = (gs, n) => (
         <table className="mx" key={n}>
-          <thead><tr><th></th>{g.dates.map((d, i) => <th key={d}>{(11 - i) % (phone ? 4 : cols.length > 1 ? 2 : 1) === 0 && <span>{U.dateLabel(d)}</span>}</th>)}</tr></thead>
+          <thead><tr><th></th>{g.dates.map((d, i) => <th key={d}>{(fresh ? i : 11 - i) % (phone ? 4 : cols.length > 1 ? 2 : 1) === 0 && <span>{U.dateLabel(d)}</span>}</th>)}</tr></thead>
           <tbody>{gs.map((c) => [
             choose && <tr className="hr" key={c.name}><td colSpan={13}><button onClick={() => choose(c.name)}>{clsName(c.name)} {c.present}/{c.enrolled}명 출석</button></td></tr>,
             ...g.lines.filter((s) => s.cls === c.name).map((s) => <tr key={s.id}><td><button onClick={() => open(s.id)}>{s.name}</button></td>{s.cells.map((x, i) => <td key={i}>{x && <i data-s={x} className={kindOf(x)} title={g.dates[i] + ' ' + x}>{CELL[x]}</i>}</td>)}</tr>),
@@ -952,7 +957,7 @@
       return (
         <div className="two">
           <section>
-            <div className="row sb"><h2>주별 출석 인원</h2><select className="in" style={{ width: 'auto' }} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="기간"><option value="12">최근 12주</option><option value={year}>{year}년</option><option value={year - 1}>{year - 1}년</option></select></div>
+            <div className="row sb"><h2>주별 출석 인원</h2><select className="in" style={{ width: 'auto' }} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="기간"><option value="12">최근 12주</option><option value={year}>{year}년</option>{String(year - 1) >= START.slice(0, 4) && <option value={year - 1}>{year - 1}년</option>}</select></div>
             {t.length === 0 ? <p className="msg">이 기간의 기록이 없습니다</p> : <div className="bars">{t.map((x, i) => <button key={x.date} className={x.date === date ? 'on' : ''} onClick={() => go(x.date)} aria-label={C.monthDay(x.date) + ' ' + x.total + '명 출석'}>{!many && (!phone || t.length < 7 || (i - at) % 2 === 0) && <em>{x.total}</em>}<i style={{ height: x.total / max * 165 + 'px' }} /><small>{(t.length - 1 - i) % step === 0 ? x.label : ''}</small></button>)}</div>}
             <p className="sub">막대를 누르면 그 주일로 갑니다.</p>
           </section>
@@ -1111,11 +1116,13 @@
       const q = useQueue();
 
       // 날짜: 고르지 않았으면 늘 이번 주일을 따라간다. 일부러 고른 지난 주일(pinned)은 그대로 둔다.
-      const [sunday, setSunday] = useState(() => C.recentSunday(clock.now()));
+      const [sunday, setSunday] = useState(thisSunday);
       const [pinned, setPinned] = useState(null);
+      const [early, setEarly] = useState(() => C.today(clock.now()) < START);
       const live = useRef(); live.current = { sunday, pinned };
       const sync = useCallback(() => {
-        const s = C.recentSunday(clock.now());
+        setEarly(C.today(clock.now()) < START);
+        const s = thisSunday();
         if (s === live.current.sunday) return true;
         live.current.sunday = s; setSunday(s);
         if (live.current.pinned) return true;
@@ -1138,9 +1145,10 @@
       }, []);
       const date = pinned || sunday;
       const day = {
-        date, sunday, check: sync, tag: sunday + '.' + epoch,
-        from: String(Math.min(Number(sunday.slice(0, 4)), Number(date.slice(0, 4))) - 1) + '-01-01', // 연초에도 지난해가 이어지게
-        go: (d) => setPinned(d >= live.current.sunday ? null : d),
+        date, sunday, early, tag: sunday + '.' + epoch,
+        check: () => { const ok = sync(); if (C.today(clock.now()) >= START) return ok; toast(C.monthDay(START) + ' 주일부터 누를 수 있습니다'); return false; },
+        from: [START, String(Math.min(Number(sunday.slice(0, 4)), Number(date.slice(0, 4))) - 1) + '-01-01'].sort()[1], // 연초에도 지난해가 이어지게. 시작한 주일보다 앞은 읽지 않는다
+        go: (d) => { const x = d < START ? START : d; setPinned(x >= live.current.sunday ? null : x); },
       };
 
       // 띠는 한 번에 하나: 방금 못 보낸 것 → 물어볼 것 → 2주 넘게 묵은 것. 묵은 것은 따로 저장하거나 버린다.
